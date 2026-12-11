@@ -1,5 +1,5 @@
 import { createRootRoute } from "@tanstack/react-router";
-import { priorities, statusId } from "@charweave/contracts";
+import { priorities, statusId, uuid } from "@charweave/contracts";
 import type { BoardStatus, Priority } from "@charweave/contracts";
 
 export type Search = {
@@ -12,6 +12,7 @@ export type Search = {
   q?: string;
   status?: BoardStatus;
   priority?: Priority;
+  assignee?: string;
   sort?: "oldest";
 };
 
@@ -36,6 +37,10 @@ export const rootRoute = createRootRoute({
         ? (search.status as BoardStatus)
         : undefined,
       priority: priorities.find((value) => value === search.priority),
+      assignee:
+        search.assignee === "unassigned"
+          ? "unassigned"
+          : uuid.safeParse(search.assignee).data,
       sort: search.sort === "oldest" ? "oldest" : undefined,
     };
   },

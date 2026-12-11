@@ -144,6 +144,7 @@ export const renameBoardColumnInput = z.strictObject({
 });
 const issueFields = {
   title,
+  assigneeId: uuid.nullable(),
   description: z.string().trim().max(12000),
   priority,
   type: issueType,
@@ -154,6 +155,7 @@ const issueFields = {
 };
 export const createIssueInput = z.strictObject({
   title,
+  assigneeId: issueFields.assigneeId.optional(),
   description: issueFields.description.default(""),
   priority: priority.default("normal"),
   type: issueType.default("task"),
@@ -169,10 +171,27 @@ export const issueQuery = z.strictObject({
   q: z.string().trim().max(120).default(""),
   status: statusId.optional(),
   priority: priority.optional(),
+  assignee: z.union([uuid, z.literal("unassigned")]).optional(),
   sort: issueOrder.default("newest"),
   cursor: z
     .string()
     .regex(/^[\w-]{1,150}$/)
+    .optional(),
+});
+export const issueCommentInput = z.strictObject({
+  requestKey: uuid,
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .refine((value) => !value.includes("\0")),
+});
+export type CreateIssueComment = z.infer<typeof issueCommentInput>;
+export const issueCommentQuery = z.strictObject({
+  cursor: z
+    .string()
+    .regex(/^[1-9][0-9]{0,17}$/)
     .optional(),
 });
 export type IssueQuery = z.infer<typeof issueQuery>;
@@ -251,9 +270,17 @@ export type Issue = {
   type: IssueType;
   dueDate: string | null;
   reporter: string;
+  assignee: IssueAssignee | null;
   version: number;
   createdAt: string;
   updatedAt: string;
+};
+export type IssueAssignee = { id: string; displayName: string };
+export type IssueComment = {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: string;
 };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 export type Member = {

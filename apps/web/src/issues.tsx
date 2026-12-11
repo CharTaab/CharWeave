@@ -41,6 +41,7 @@ import {
 } from "@charweave/contracts";
 import type {
   Issue,
+  IssueAssignee,
   BoardColumn,
   BoardStatus,
   StatusCategory,
@@ -50,6 +51,7 @@ import type {
   Session,
 } from "@charweave/contracts";
 import { api, RequestError } from "./api";
+import { IssueComments } from "./issue-comments";
 import type { Search } from "./navigation";
 import {
   AsyncForm,
@@ -197,6 +199,12 @@ function IssueCard({
           />
         )}
       </div>
+      {item.assignee && (
+        <span className="card-assignee">
+          <Avatar name={item.assignee.displayName} />
+          <bdi>{item.assignee.displayName}</bdi>
+        </span>
+      )}
       {onMove && columns.length > 1 && (
         <details className="card-move">
           <summary aria-label={`Move ${item.key}`}>
@@ -229,7 +237,23 @@ function IssueCard({
   );
 }
 
-function IssueFields({ issue }: { issue?: Issue }) {
+function IssueFields({
+  issue,
+  session,
+  projectId,
+}: {
+  issue?: Issue;
+  session: Session;
+  projectId: string;
+}) {
+  const assignees = useQuery({
+    queryKey: ["issue-assignees", session.user.id, projectId],
+    queryFn: () =>
+      api<IssueAssignee[]>(`/projects/${projectId}/issue-assignees`),
+  });
+  const options = assignees.isSuccess ? assignees.data : [];
+  const assigned = issue?.assignee;
+  const [selectedAssignee, setSelectedAssignee] = useState(assigned?.id ?? "");
   return (
     <>
       <Field label="Title">
@@ -271,14 +295,35 @@ function IssueFields({ issue }: { issue?: Issue }) {
           </select>
         </Field>
       </div>
-      <Field label="Due date">
-        <input
-          name="dueDate"
-          type="date"
-          max="9999-12-31"
-          defaultValue={issue?.dueDate ?? ""}
-        />
-      </Field>
+      <div className="form-row">
+        <Field label="Assignee">
+          <select
+            name="assignee"
+            value={selectedAssignee}
+            disabled={!assignees.isSuccess}
+            onChange={(event) => setSelectedAssignee(event.target.value)}
+          >
+            <option value="">Unassigned</option>
+            {assigned && !options.some(({ id }) => id === assigned.id) && (
+              <option value={assigned.id}>{assigned.displayName}</option>
+            )}
+            {options.map(({ id, displayName }) => (
+              <option key={id} value={id}>
+                {displayName}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Due date">
+          <input
+            name="dueDate"
+            type="date"
+            max="9999-12-31"
+            defaultValue={issue?.dueDate ?? ""}
+          />
+        </Field>
+      </div>
+      <ErrorNote error={assignees.error} />
     </>
   );
 }
@@ -289,6 +334,9 @@ const issueFields = (form: FormData) => ({
   priority: field(form, "priority"),
   type: field(form, "type"),
   dueDate: field(form, "dueDate") || null,
+  assigneeId: form.has("assignee")
+    ? field(form, "assignee") || null
+    : undefined,
 });
 
 function NewIssue({
@@ -323,7 +371,7 @@ function NewIssue({
           onCreated(result);
         }}
       >
-        <IssueFields />
+        <IssueFields projectId={project.id} session={session} />
         <Field label="Status">
           <select name="status" defaultValue={status}>
             {columns.map((column) => (
@@ -470,7 +518,11 @@ function IssueDetail({
                 }
               }}
             >
-              <IssueFields issue={issue} />
+              <IssueFields
+                issue={issue}
+                projectId={project.id}
+                session={session}
+              />
             </AsyncForm>
           ) : (
             <>
@@ -540,6 +592,15 @@ function IssueDetail({
                   <dd>{issue.dueDate ? printDate(issue.dueDate) : "None"}</dd>
                 </div>
                 <div>
+                  <dt>Assignee</dt>
+                  <dd>
+                    {issue.assignee && (
+                      <Avatar name={issue.assignee.displayName} />
+                    )}
+                    {issue.assignee?.displayName ?? "Unassigned"}
+                  </dd>
+                </div>
+                <div>
                   <dt>Reporter</dt>
                   <dd>
                     <Avatar name={issue.reporter} />
@@ -552,6 +613,11 @@ function IssueDetail({
                 <h4>Description</h4>
                 <p>{issue.description || "No description yet."}</p>
               </div>
+              <IssueComments
+                issue={issue}
+                session={session}
+                editable={editable}
+              />
             </>
           )}
         </>
@@ -589,9 +655,10 @@ export function Issues({
       q: search.q,
       status: search.status,
       priority: search.priority,
+      assignee: search.assignee,
       sort: search.sort,
     }),
-    [search.q, search.status, search.priority, search.sort],
+    [search.q, search.status, search.priority, search.assignee, search.sort],
   );
   const issuePrefix = ["issues", session.user.id, project.id] as const;
   const queryKey = [...issuePrefix, filters];
@@ -611,7 +678,9 @@ export function Issues({
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
-  const activeFilters = Boolean(search.q || search.status || search.priority);
+  const activeFilters = Boolean(
+    search.q || search.status || search.priority || search.assignee,
+  );
   const accessDenied =
     query.error instanceof RequestError &&
     [401, 403, 404].includes(query.error.status);
@@ -711,11 +780,34 @@ export function Issues({
               ))}
             </select>
           </label>
+          <label className="filter-control">
+            <span className="sr-only">Filter by assignee</span>
+            <select
+              value={search.assignee ?? ""}
+              onChange={(event) =>
+                update({ assignee: event.target.value || undefined })
+              }
+            >
+              <option value="">All assignees</option>
+              <option value={session.user.id}>Assigned to me</option>
+              <option value="unassigned">Unassigned</option>
+              {search.assignee &&
+                search.assignee !== session.user.id &&
+                search.assignee !== "unassigned" && (
+                  <option value={search.assignee}>Selected assignee</option>
+                )}
+            </select>
+          </label>
           {activeFilters && (
             <button
               className="button text-button filter-clear"
               onClick={() =>
-                update({ q: undefined, status: undefined, priority: undefined })
+                update({
+                  q: undefined,
+                  status: undefined,
+                  priority: undefined,
+                  assignee: undefined,
+                })
               }
             >
               Clear filters
@@ -784,7 +876,7 @@ export function Issues({
         ) : search.view === "list" ? (
           <DataTable
             label="Issues"
-            columns={["Issue", "Status", "Priority", "Due date"]}
+            columns={["Issue", "Status", "Priority", "Assignee", "Due date"]}
           >
             {items.map((item) => {
               const Icon = typeIcons[item.type];
@@ -811,6 +903,9 @@ export function Issues({
                   </DataCell>
                   <DataCell label="Priority">
                     <PriorityLabel value={item.priority} />
+                  </DataCell>
+                  <DataCell label="Assignee">
+                    {item.assignee?.displayName ?? "Unassigned"}
                   </DataCell>
                   <DataCell label="Due date">
                     {item.dueDate ? (

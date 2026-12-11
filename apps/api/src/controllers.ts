@@ -21,6 +21,8 @@ import {
   resetAccountInput,
   createIssueInput,
   editIssueInput,
+  issueCommentInput,
+  issueCommentQuery,
   issueQuery,
   loginInput,
   mfaDisableInput,
@@ -740,6 +742,49 @@ export class WorkController {
         ),
       );
     });
+  }
+
+  @Get("projects/:id/issue-assignees")
+  issueAssignees(@Req() request: FastifyRequest, @Param("id") id: string) {
+    return this.accounts.runAs(request, {}, async ({ user }) =>
+      respond(request, await this.work.issueAssignees(parse(uuid, id), user)),
+    );
+  }
+
+  @Get("issues/:id/comments")
+  issueComments(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.accounts.runAs(request, {}, async ({ user }) =>
+      respond(
+        request,
+        await this.work.issueComments(
+          parse(uuid, id),
+          user,
+          parse(issueCommentQuery, query).cursor,
+        ),
+      ),
+    );
+  }
+
+  @Post("issues/:id/comments")
+  addIssueComment(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) =>
+      respond(
+        request,
+        await this.work.addIssueComment(
+          parse(uuid, id),
+          user,
+          parse(issueCommentInput, body),
+        ),
+      ),
+    );
   }
 
   @Get("issues/:id")

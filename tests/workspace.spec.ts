@@ -137,8 +137,17 @@ test("signed-in users create and move issues across board and list views", async
     .getByLabel("Description")
     .fill("Test the first-run workflow.");
   await page.getByRole("dialog").getByLabel("Priority").selectOption("high");
+  await page
+    .getByRole("dialog")
+    .getByLabel("Assignee")
+    .selectOption({ label: admin.username });
   await page.getByRole("button", { name: "Create issue" }).click();
   await expect(page.getByRole("dialog", { name: `${key}-1` })).toBeVisible();
+  await page.getByLabel("Add a comment").fill("Ready for the next review.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(
+    page.getByRole("region", { name: "Issue comments" }),
+  ).toContainText("Ready for the next review.");
   const status = page.getByLabel("Issue status");
   await status.focus();
   await page.keyboard.press("Enter");
@@ -205,6 +214,15 @@ test("signed-in users create and move issues across board and list views", async
   expect(boardA11y.violations.map(({ id }) => id)).toEqual([]);
 
   await page.getByRole("button", { name: "List", exact: true }).click();
+  await page
+    .getByLabel("Filter by assignee")
+    .selectOption({ label: "Unassigned" });
+  await expect(
+    page.getByRole("heading", { name: "No matching issues" }),
+  ).toBeVisible();
+  await page
+    .getByLabel("Filter by assignee")
+    .selectOption({ label: "Assigned to me" });
   await expect(
     page.getByRole("row", { name: /Ship the workspace foundation.*Done/ }),
   ).toBeVisible();

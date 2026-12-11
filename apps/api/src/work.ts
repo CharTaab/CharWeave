@@ -4,10 +4,13 @@ import { one, rows, sql } from "@charweave/db";
 import type { Executor } from "@charweave/db";
 import type {
   CreateIssue,
+  CreateIssueComment,
   BoardColumn,
   BoardStatus,
   EditIssue,
   Issue,
+  IssueAssignee,
+  IssueComment,
   IssueQuery,
   Member,
   Page,
@@ -38,8 +41,14 @@ const defaultColumns = [
 const projectColumns = sql`p.id, p.workspace_id AS "workspaceId", p.name, p.key, p.description, m.role`;
 const issueColumns = sql`i.id, i.project_id AS "projectId", p.key || '-' || i.number AS key,
   i.number, i.title, i.description, i.status, i.priority, i.type, i.due_date::text AS "dueDate",
-  u.display_name AS reporter, i.version, i.created_at AS "createdAt", i.updated_at AS "updatedAt"`;
-const issueSource = sql`FROM issues i JOIN projects p ON p.id = i.project_id JOIN users u ON u.id = i.reporter_id`;
+  u.display_name AS reporter,
+  CASE WHEN a.id IS NOT NULL THEN json_build_object('id', a.id, 'displayName', a.display_name) END AS assignee,
+  i.version, i.created_at AS "createdAt", i.updated_at AS "updatedAt"`;
+const issueSource = sql`FROM issues i JOIN projects p ON p.id = i.project_id
+  JOIN users u ON u.id = i.reporter_id LEFT JOIN users a ON a.id = i.assignee_id`;
+const commentColumns = sql`c.id::text, u.display_name AS author, c.body, c.created_at AS "createdAt"`;
+const assignableMembers = sql`FROM project_members m JOIN users u ON u.id = m.user_id
+  WHERE u.state = 'active' AND m.role IN ('admin', 'contributor')`;
 
 type Scope = { user: User; requestId: string };
 const canEdit = (role: ProjectRole) =>
@@ -76,6 +85,23 @@ async function getIssue(db: Executor, issueId: string) {
   );
   if (!issue) throw notFound();
   return issue;
+}
+
+async function requireAssignee(
+  db: Executor,
+  projectId: string,
+  assigneeId: string,
+) {
+  const member = await one(
+    db,
+    sql`SELECT u.id ${assignableMembers} AND m.project_id = ${projectId} AND u.id = ${assigneeId}`,
+  );
+  if (!member)
+    throw new ApiError(
+      "INVALID_ASSIGNEE",
+      "Choose an active project administrator or contributor.",
+      400,
+    );
 }
 
 async function requireBoardColumn(
@@ -603,6 +629,11 @@ export class Work {
           : sql`true`,
         query.status ? sql`i.status = ${query.status}` : sql`true`,
         query.priority ? sql`i.priority = ${query.priority}` : sql`true`,
+        query.assignee === "unassigned"
+          ? sql`i.assignee_id IS NULL`
+          : query.assignee
+            ? sql`i.assignee_id = ${query.assignee}`
+            : sql`true`,
         query.q
           ? sql`(strpos(lower(i.title), lower(${query.q})) > 0 OR
           strpos(lower(p.key || '-' || i.number), lower(${query.q})) > 0)`
@@ -629,11 +660,67 @@ export class Work {
     return this.withProject(projectId, user, false, (db) => getIssue(db, id));
   }
 
+  issueAssignees(projectId: string, user: User) {
+    return this.withProject(projectId, user, false, (db, project) => {
+      if (!canEdit(project.role)) throw forbidden();
+      return rows<IssueAssignee>(
+        db,
+        sql`SELECT u.id, u.display_name AS "displayName" ${assignableMembers}
+        AND m.project_id = ${projectId} ORDER BY u.display_name, u.id`,
+      );
+    });
+  }
+
+  async issueComments(id: string, user: User, cursor?: string) {
+    const projectId = await issueProject(this.store.db, id);
+    return this.withProject<Page<IssueComment>>(
+      projectId,
+      user,
+      false,
+      async (db) => {
+        const items = await rows<IssueComment>(
+          db,
+          sql`SELECT ${commentColumns} FROM issue_comments c JOIN users u ON u.id = c.author_id
+        WHERE c.issue_id = ${id} AND ${cursor ? sql`c.id < ${cursor}::bigint` : sql`true`}
+        ORDER BY c.id DESC LIMIT ${pageSize + 1}`,
+        );
+        return {
+          items: items.slice(0, pageSize),
+          nextCursor: items.length > pageSize ? items[pageSize - 1]!.id : null,
+        };
+      },
+    );
+  }
+
+  async addIssueComment(id: string, user: User, input: CreateIssueComment) {
+    const projectId = await issueProject(this.store.db, id);
+    return this.withProject(projectId, user, true, async (db, project) => {
+      if (!canEdit(project.role)) throw forbidden();
+      await db.execute(sql`INSERT INTO issue_comments (issue_id, author_id, request_key, body)
+        VALUES (${id}, ${user.id}, ${input.requestKey}, ${input.body})
+        ON CONFLICT (issue_id, author_id, request_key) DO NOTHING`);
+      const comment = await one<IssueComment>(
+        db,
+        sql`SELECT ${commentColumns} FROM issue_comments c JOIN users u ON u.id = c.author_id
+        WHERE c.issue_id = ${id} AND c.author_id = ${user.id} AND c.request_key = ${input.requestKey}`,
+      );
+      if (!comment) throw new Error("Comment was not stored.");
+      if (comment.body !== input.body)
+        throw conflict(
+          "That request key has already been used with a different comment.",
+        );
+      return comment;
+    });
+  }
+
   createIssue(id: string, scope: Scope, input: CreateIssue, key: string) {
     return this.withProject(id, scope.user, true, async (db, project) => {
       if (!canEdit(project.role)) throw forbidden();
       await requireBoardColumn(db, id, input.status);
-      const requestDigest = digest(input);
+      const { assigneeId, ...fields } = input;
+      const requestDigest = digest(
+        assigneeId ? { ...fields, assigneeId } : fields,
+      );
       const requestKey = sql`user_id = ${scope.user.id} AND project_id = ${id} AND idempotency_key = ${key}`;
       await db.execute(
         sql`DELETE FROM issue_creations WHERE ${requestKey} AND expires_at <= now()`,
@@ -651,15 +738,16 @@ export class Work {
           );
         return getIssue(db, replay.issueId);
       }
+      if (assigneeId) await requireAssignee(db, id, assigneeId);
       const inserted = await one<{ id: string }>(
         db,
         sql`WITH allocated AS (
           UPDATE project_counters SET next_number = next_number + 1 WHERE project_id = ${id}
           RETURNING next_number - 1 AS number
         )
-        INSERT INTO issues (workspace_id, project_id, collection_id, number, title, description, status, priority, type, due_date, reporter_id)
+        INSERT INTO issues (workspace_id, project_id, collection_id, number, title, description, status, priority, type, due_date, reporter_id, assignee_id)
         SELECT ${project.workspaceId}, ${id}, c.id, a.number, ${input.title}, ${input.description}, ${input.status},
-          ${input.priority}, ${input.type}, ${input.dueDate}, ${scope.user.id}
+          ${input.priority}, ${input.type}, ${input.dueDate}, ${scope.user.id}, ${assigneeId ?? null}
         FROM allocated a CROSS JOIN LATERAL (
           SELECT id FROM collections WHERE project_id = ${id} ORDER BY id LIMIT 1
         ) c RETURNING id`,
@@ -696,10 +784,15 @@ export class Work {
         }
         const fields = { ...current, ...change };
         const transition = "status" in change;
+        const assigneeId =
+          "assigneeId" in change ? change.assigneeId : undefined;
+        if (assigneeId && assigneeId !== current.assignee?.id)
+          await requireAssignee(db, projectId, assigneeId);
         if (transition) await requireBoardColumn(db, projectId, fields.status);
         if (transition && current.status === fields.status) return current;
         await db.execute(sql`UPDATE issues SET title = ${fields.title}, description = ${fields.description},
         priority = ${fields.priority}, type = ${fields.type}, due_date = ${fields.dueDate}, status = ${fields.status},
+        assignee_id = ${assigneeId === undefined ? (current.assignee?.id ?? null) : assigneeId},
         version = version + 1, updated_at = now() WHERE id = ${id}`);
         const payload = transition
           ? { from: current.status, to: fields.status }

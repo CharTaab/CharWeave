@@ -88,20 +88,20 @@ The effective permission set is the intersection of the scopes selected when the
 
 The server registers only the tools allowed by the effective permission set.
 
-| Tool                   | Purpose                                 | Input highlights                                                                                 |
-| ---------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `get_project`          | Read the selected project               | No arguments                                                                                     |
-| `list_board_columns`   | Read column IDs, labels, and categories | No arguments                                                                                     |
-| `list_issues`          | Search and paginate project issues      | Query text (`q`), status, priority, sort, and `cursor` from the previous response's `nextCursor` |
-| `get_issue`            | Read one issue                          | Issue UUID                                                                                       |
-| `create_issue`         | Create an issue                         | Issue fields and an idempotency `requestKey`                                                     |
-| `edit_issue`           | Edit issue fields                       | Issue UUID, latest `version`, and changes                                                        |
-| `move_issue`           | Move an issue to a column               | Issue UUID, latest `version`, and status ID                                                      |
-| `add_board_column`     | Add a named board column                | Column name and category                                                                         |
-| `rename_board_column`  | Rename a board column                   | Column ID and new name                                                                           |
-| `list_project_members` | Read project members and roles          | No arguments                                                                                     |
+| Tool                   | Purpose                                 | Input highlights                                                                      |
+| ---------------------- | --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `get_project`          | Read the selected project               | No arguments                                                                          |
+| `list_board_columns`   | Read column IDs, labels, and categories | No arguments                                                                          |
+| `list_issues`          | Search and paginate project issues      | Query text (`q`), status, priority, assignee UUID or `unassigned`, sort, and `cursor` |
+| `get_issue`            | Read one issue                          | Issue UUID                                                                            |
+| `create_issue`         | Create an issue                         | Issue fields and an idempotency `requestKey`                                          |
+| `edit_issue`           | Edit issue fields                       | Issue UUID, latest `version`, and changes                                             |
+| `move_issue`           | Move an issue to a column               | Issue UUID, latest `version`, and status ID                                           |
+| `add_board_column`     | Add a named board column                | Column name and category                                                              |
+| `rename_board_column`  | Rename a board column                   | Column ID and new name                                                                |
+| `list_project_members` | Read project members and roles          | No arguments                                                                          |
 
-Issue edits and moves use optimistic concurrency. Read the current issue first, send its latest version, and stop when the server reports a conflict. Retry the same `create_issue` request with the same `requestKey` only when retrying the same operation.
+Issue edits and moves use optimistic concurrency. Read the current issue first, send its latest version, and stop when the server reports a conflict. Retry the same `create_issue` request with the same `requestKey` only when retrying the same operation. Pass the previous page's `nextCursor` as `cursor` with the same filters to read more issues. Issue creation and editing accept an `assigneeId` for an eligible project member. Set it to `null` to leave the issue unassigned. Comments are available in the web app.
 
 The transport accepts one JSON-RPC MCP message per HTTP `POST`. Missing or invalid bearer credentials receive `401`. `GET` and `DELETE` requests to the MCP endpoint are rejected. Browser-origin requests must pass the same-origin check used by the web application.
 

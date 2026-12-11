@@ -50,8 +50,9 @@ You need Git, Docker Engine or Docker Desktop, and Docker Compose 2.24.4 or late
 1. Choose **New workspace**. Give the workspace a name and a slug.
 2. Choose **Create project** and set a project name and key. A key such as `OPS` makes issue IDs easy to share, for example `OPS-1`.
 3. In **Board**, use **Add column** to create a stage such as Planning or Review, or use the pencil next to a column to rename it. Choose a status category when adding a column.
-4. Choose **New issue** to record work. Set the issue type, priority, due date, and status as needed. Drag a card to another stage or open it and use its status control.
-5. Switch to **List** for a table view. Use search, status and priority filters, and sorting to find issues in the current project.
+4. Choose **New issue** to record work. Set the issue type, priority, assignee, due date, and status as needed. Drag a card to another stage or open it and use its status control.
+5. Open an issue to read its comments. Contributors and administrators can post comments and assign issues to active contributors or administrators in the project.
+6. Switch to **List** for a table view. Use search, filters, and sorting to find issues in the current project. Use **Assigned to me** to show your issues on the board or list.
 
 ### Add people and grant access
 

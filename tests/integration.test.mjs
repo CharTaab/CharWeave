@@ -393,6 +393,92 @@ test("CLI enrollment, protected sessions, scoped roles, and durable issue change
   assert.equal(updated.status, latest.status);
   assert.equal(updated.dueDate, created.dueDate);
 
+  const assigneesUrl = `${projectUrl}/issue-assignees`;
+  assert.ok(
+    expectStatus(await guest.request(assigneesUrl), 200).some(
+      ({ id }) => id === account.id,
+    ),
+  );
+  const editAssignment = (assigneeId, version) =>
+    owner.request(issueUrl, {
+      method: "PATCH",
+      headers: { "if-match": `"${version}"` },
+      body: { assigneeId },
+    });
+  expectStatus(await editAssignment(randomUUID(), updated.version), 400);
+  const assigned = expectStatus(
+    await editAssignment(account.id, updated.version),
+    200,
+  );
+  assert.deepEqual(assigned.assignee, {
+    id: account.id,
+    displayName: member.displayName,
+  });
+  assert.deepEqual(
+    expectStatus(
+      await guest.request(`${projectUrl}/issues?assignee=${account.id}`),
+      200,
+    ).items.map(({ id }) => id),
+    [created.id],
+  );
+  assert.deepEqual(
+    expectStatus(
+      await guest.request(`${projectUrl}/issues?assignee=unassigned`),
+      200,
+    ).items,
+    [],
+  );
+  expectStatus(await editAssignment(null, updated.version), 412);
+
+  const commentsUrl = `${issueUrl}/comments`;
+  const comment = { body: "Ready for review.", requestKey: randomUUID() };
+  const postComment = (actor, body) =>
+    actor.request(commentsUrl, { method: "POST", body });
+  expectStatus(await anon.request(commentsUrl), 401);
+  const posted = expectStatus(await postComment(guest, comment), 201);
+  assert.equal(posted.author, member.displayName);
+  assert.equal(posted.body, comment.body);
+  assert.equal(
+    expectStatus(await postComment(guest, comment), 201).id,
+    posted.id,
+  );
+  expectStatus(
+    await postComment(guest, { ...comment, body: "Changed content" }),
+    409,
+  );
+  assert.equal(
+    expectStatus(await owner.request(issueUrl), 200).version,
+    assigned.version,
+  );
+
+  expectStatus(
+    await owner.request(`${projectUrl}/members`, {
+      method: "POST",
+      body: access,
+    }),
+    201,
+  );
+  expectStatus(await guest.request(assigneesUrl), 403);
+  expectStatus(
+    await postComment(guest, { ...comment, requestKey: randomUUID() }),
+    403,
+  );
+  assert.deepEqual(expectStatus(await guest.request(commentsUrl), 200).items, [
+    posted,
+  ]);
+  expectStatus(
+    await owner.request(`/projects/${hidden.id}/issues`, {
+      method: "POST",
+      body: { title: "Assignee from another project", assigneeId: account.id },
+      headers: { "idempotency-key": randomUUID() },
+    }),
+    400,
+  );
+  assert.equal(
+    expectStatus(await editAssignment(null, assigned.version), 200).assignee,
+    null,
+  );
+
   expectStatus(
     await owner.request(`/workspaces/${workspace.id}/members/${account.id}`, {
       method: "DELETE",
@@ -401,6 +487,7 @@ test("CLI enrollment, protected sessions, scoped roles, and durable issue change
   );
   assert.deepEqual(expectStatus(await owner.request(teamUrl), 200).members, []);
   expectStatus(await guest.request(issueUrl), 404);
+  expectStatus(await guest.request(commentsUrl), 404);
   expectStatus(await guest.request(`${projectUrl}/issues`), 404);
   assert.deepEqual(expectStatus(await guest.request("/workspaces"), 200), []);
   const audit = expectStatus(await owner.request("/admin/audit"), 200);

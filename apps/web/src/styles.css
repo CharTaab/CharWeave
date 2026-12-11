@@ -917,6 +917,15 @@ a {
 .card-bottom {
   margin-block-start: var(--space-2);
 }
+.card-assignee {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  color: var(--cw-text-muted);
+  font-size: var(--cw-text-xs);
+  overflow-wrap: anywhere;
+}
 .card-date,
 .priority-label,
 .status-pill {
@@ -1185,6 +1194,33 @@ a {
 .detail-description p {
   margin-block-start: var(--space-2);
   color: var(--cw-text-muted);
+  white-space: pre-wrap;
+}
+.issue-comments {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--cw-border);
+}
+.issue-comment-list {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.issue-comment-list li {
+  padding: var(--space-3);
+  border: 1px solid var(--cw-border);
+  border-radius: var(--cw-radius-sm);
+}
+.issue-comment-list time {
+  color: var(--cw-text-muted);
+  font-size: var(--cw-text-xs);
+}
+.issue-comment-list p {
+  margin-block-start: var(--space-2);
   white-space: pre-wrap;
 }
 .members {
