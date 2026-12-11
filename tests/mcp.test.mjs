@@ -421,5 +421,50 @@ test("MCP connections enforce selected actions, current roles, project scope, an
   );
   assert.equal((await rpc({}, ownerToken(beforeRemoval.token))).status, 401);
 
+  const rolesUrl = `/projects/${project.id}/roles`;
+  const customRole = expectStatus(
+    await post(owner, rolesUrl, {
+      name: "MCP issue editor",
+      permissions: ["issues"],
+    }),
+    201,
+  );
+  expectStatus(
+    await post(owner, `/projects/${project.id}/members`, {
+      username,
+      role: customRole.id,
+    }),
+    201,
+  );
+  const customGrant = expectStatus(
+    await post(member, "/mcp/connections", {
+      ...selected,
+      scopes: ["issue_create"],
+    }),
+    201,
+  );
+  const customClient = new Client({
+    name: "charweave-custom-role-test",
+    version: "1.0.0",
+  });
+  t.after(() => customClient.close());
+  await customClient.connect(
+    new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: ownerToken(customGrant.token) },
+    }),
+  );
+  assert.deepEqual(
+    (await customClient.listTools()).tools.map(({ name }) => name),
+    ["create_issue"],
+  );
+  expectStatus(
+    await owner.request(`${rolesUrl}/${customRole.id}`, {
+      method: "PATCH",
+      body: { name: customRole.name, permissions: ["checklists"] },
+    }),
+    200,
+  );
+  assert.deepEqual((await customClient.listTools()).tools, []);
+
   assert.equal(batched.status, 400);
 });

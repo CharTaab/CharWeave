@@ -721,7 +721,8 @@ export class Accounts {
     const projectGrants = await rows<AccountAccess["projectGrants"][number]>(
       db,
       sql`
-      SELECT p.id, p.name, p.key, m.role FROM project_members m JOIN projects p ON p.id = m.project_id
+      SELECT p.id, p.name, p.key, m.role, r.name AS "customRoleName" FROM project_members m JOIN projects p ON p.id = m.project_id
+      LEFT JOIN project_roles r ON r.id = m.custom_role_id
       JOIN project_members own ON own.project_id = p.id AND own.user_id = ${actor.id}
       WHERE m.user_id = ${id} AND (m.user_id = ${actor.id} OR own.role = 'admin') ORDER BY p.name, p.id LIMIT 100`,
     );

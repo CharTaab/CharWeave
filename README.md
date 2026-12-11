@@ -11,7 +11,7 @@ CharWeave is a self-hosted workspace for tracking project work. Give each projec
 
 ![CharWeave board with sample work in Planning, In progress, and Done](docs/images/board.png)
 
-CharWeave is in active development. The current build supports private projects, issue tracking, local user administration, and single-host deployment. Attachments, sprints, custom roles, and other features are still planned. See the [implementation status](docs/implementation-status.md) before choosing it for company use.
+CharWeave is in active development. The current build supports private projects, issue tracking, sprints, project automation, local user administration, and single-host deployment. See the [implementation status](docs/implementation-status.md) for the remaining release scope.
 
 ## Get started locally
 
@@ -54,6 +54,12 @@ You need Git, Docker Engine or Docker Desktop, and Docker Compose 2.24.4 or late
 5. Open an issue to read its comments. Contributors and administrators can post comments and assign issues to active contributors or administrators in the project.
 6. Switch to **List** for a table view. Use search, filters, and sorting to find issues in the current project. Use **Assigned to me** to show your issues on the board or list.
 
+Open an issue to add **Subtasks**, create **Checklists**, or upload **Attachments**. Subtasks are issues with their own status, priority, and assignee. Attachments accept PNG, JPEG, or UTF-8 text files up to 1 MiB. Uploads are unscanned and open as downloads. Each issue can hold 20 files, and each workspace has a 64 MiB total limit. PostgreSQL stores the files with their issue data, so the existing backup procedure includes them.
+
+Use **Sprints** to plan a time-boxed set of issues. Set a goal and dates, select the sprint from each issue, then start the sprint. Open a sprint to filter the board or list to its issues. Completing a sprint keeps completed issues in the sprint and returns unfinished issues to the backlog. The history records the scope at start and close.
+
+Use **Automation** to create a rule that changes priority or status when an issue is created or moved. Optional conditions match the issue type and current status. Review recent runs in the same panel. Each rule uses its owner's current project access. Changes made by a rule do not trigger another rule.
+
 ### Add people and grant access
 
 In **Administration → Accounts → New account**, create a local account and set a temporary password. Enable sign-in immediately or activate the account later from its account page. The user must change the temporary password before accessing work.
@@ -67,6 +73,8 @@ Open the project’s **Access** dialog to grant one of these roles. Team members
 | Viewer        | Read the project, its issues, and its board and list.                        |
 | Contributor   | Read the project and create, edit, and move issues.                          |
 | Administrator | Do contributor work, manage project access, and add or rename board columns. |
+
+Project administrators can create and assign **Custom roles** from **Access**. A custom role can read the project and gains only the actions selected for it, such as changing checklists, uploading files, planning sprint scope, or managing automation. Changing the role updates existing grants. The built-in Administrator role controls membership, custom roles, and board columns.
 
 Each project requires its own grant. Installation administrators see a project when they have a project grant. Deactivating an account blocks sign-in and revokes its sessions. Reactivation restores the grants still assigned to the account. Assign another active project administrator before deactivating the sole administrator of a project. Account and access changes are recorded in the administration audit log.
 

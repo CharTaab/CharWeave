@@ -13,6 +13,7 @@ export type Search = {
   status?: BoardStatus;
   priority?: Priority;
   assignee?: string;
+  sprint?: string;
   sort?: "oldest";
 };
 
@@ -41,6 +42,10 @@ export const rootRoute = createRootRoute({
         search.assignee === "unassigned"
           ? "unassigned"
           : uuid.safeParse(search.assignee).data,
+      sprint:
+        search.sprint === "backlog"
+          ? "backlog"
+          : uuid.safeParse(search.sprint).data,
       sort: search.sort === "oldest" ? "oldest" : undefined,
     };
   },

@@ -8,6 +8,7 @@ import {
 import { Plus, Shield, UserRoundMinus, Users } from "./icons";
 import type {
   Account,
+  CustomRole,
   AuditEvent,
   Member,
   Project,
@@ -16,6 +17,7 @@ import type {
 } from "@charweave/contracts";
 import { api } from "./api";
 import { AccountDetails, AccountStateLabel } from "./account-details";
+import { ProjectRoles } from "./project-features";
 import {
   AsyncForm,
   Avatar,
@@ -42,6 +44,17 @@ export function Members({
   const queryKey = [path, session.user.id];
   const client = useQueryClient();
   const query = useQuery({ queryKey, queryFn: () => api<Member[]>(path) });
+  const rolePath = `/projects/${location.id}/roles`;
+  const roles = useQuery({
+    queryKey: [rolePath, session.user.id],
+    queryFn: () => api<CustomRole[]>(rolePath),
+    enabled: forProject,
+  });
+  const customOptions = roles.data?.map((role) => (
+    <option value={role.id} key={role.id}>
+      {role.name}
+    </option>
+  ));
   const saveRole = useMutation({
     mutationFn: ({ username, role }: { username: string; role: string }) =>
       api<Member>(path, {
@@ -90,6 +103,7 @@ export function Members({
               <option value="admin">Administrator</option>
               <option value="contributor">Contributor</option>
               <option value="viewer">Viewer</option>
+              {customOptions}
             </select>
           </Field>
         )}
@@ -141,10 +155,14 @@ export function Members({
                     <option value="viewer">Viewer</option>
                     <option value="contributor">Contributor</option>
                     <option value="admin">Administrator</option>
+                    {customOptions}
                   </select>
                 ) : (
                   <span className="role-label">
-                    {member.role === "admin" ? "Administrator" : member.role}
+                    {member.role === "admin"
+                      ? "Administrator"
+                      : (roles.data?.find((role) => role.id === member.role)
+                          ?.name ?? member.role)}
                   </span>
                 )}
                 {member.id !== session.user.id && (
@@ -171,11 +189,14 @@ export function Members({
             ))}
         </ul>
       </div>
+      {forProject && <ProjectRoles path={rolePath} session={session} />}
     </Dialog>
   );
 }
 
 const auditNames: Record<string, string> = {
+  "project.role_save": "Custom project role saved",
+  "project.role_remove": "Custom project role removed",
   "board.column_create": "Board column added",
   "board.column_rename": "Board column renamed",
   "mcp.connection_create": "MCP connection created",

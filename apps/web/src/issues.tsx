@@ -34,6 +34,7 @@ import {
 } from "./icons";
 import {
   issueTypes,
+  hasProjectPermission,
   priorities,
   priorityLabels,
   statusLabels,
@@ -52,6 +53,7 @@ import type {
 } from "@charweave/contracts";
 import { api, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
+import { IssueSprint, IssueTools } from "./issue-tools";
 import type { Search } from "./navigation";
 import {
   AsyncForm,
@@ -463,6 +465,7 @@ function IssueDetail({
   onTransition,
   busy,
   moveError,
+  onOpen,
 }: {
   issueId: string;
   session: Session;
@@ -474,6 +477,7 @@ function IssueDetail({
   onTransition: (issue: Issue, status: BoardStatus) => void;
   busy: boolean;
   moveError: unknown;
+  onOpen: (issueId: string) => void;
 }) {
   const [editingVersion, setEditingVersion] = useState<number>();
   const query = useQuery({
@@ -613,10 +617,17 @@ function IssueDetail({
                 <h4>Description</h4>
                 <p>{issue.description || "No description yet."}</p>
               </div>
+              <IssueSprint issue={issue} project={project} session={session} />
+              <IssueTools
+                issue={issue}
+                project={project}
+                session={session}
+                onOpen={onOpen}
+              />
               <IssueComments
                 issue={issue}
                 session={session}
-                editable={editable}
+                editable={hasProjectPermission(project, "comments")}
               />
             </>
           )}
@@ -656,9 +667,17 @@ export function Issues({
       status: search.status,
       priority: search.priority,
       assignee: search.assignee,
+      sprint: search.sprint,
       sort: search.sort,
     }),
-    [search.q, search.status, search.priority, search.assignee, search.sort],
+    [
+      search.q,
+      search.status,
+      search.priority,
+      search.assignee,
+      search.sprint,
+      search.sort,
+    ],
   );
   const issuePrefix = ["issues", session.user.id, project.id] as const;
   const queryKey = [...issuePrefix, filters];
@@ -679,12 +698,16 @@ export function Issues({
   });
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const activeFilters = Boolean(
-    search.q || search.status || search.priority || search.assignee,
+    search.q ||
+    search.status ||
+    search.priority ||
+    search.assignee ||
+    search.sprint,
   );
   const accessDenied =
     query.error instanceof RequestError &&
     [401, 403, 404].includes(query.error.status);
-  const editable = project.role !== "viewer";
+  const editable = hasProjectPermission(project, "issues");
   const issueKey = (id: string) => ["issue", session.user.id, project.id, id];
   const save = (item: Issue) => {
     client.setQueryData(issueKey(item.id), item);
@@ -798,6 +821,16 @@ export function Issues({
                 )}
             </select>
           </label>
+          {search.sprint && (
+            <button
+              className="button secondary"
+              onClick={() => update({ sprint: undefined })}
+            >
+              {search.sprint === "backlog"
+                ? "Backlog · show all issues"
+                : "Sprint · show all issues"}
+            </button>
+          )}
           {activeFilters && (
             <button
               className="button text-button filter-clear"
@@ -807,6 +840,7 @@ export function Issues({
                   status: undefined,
                   priority: undefined,
                   assignee: undefined,
+                  sprint: undefined,
                 })
               }
             >
@@ -1108,6 +1142,10 @@ export function Issues({
             update({ issue: undefined });
           }}
           onChange={save}
+          onOpen={(id) => {
+            move.reset();
+            update({ issue: id });
+          }}
           onTransition={transition}
           busy={move.isPending}
           moveError={move.error}

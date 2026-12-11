@@ -13,7 +13,7 @@ import { AsyncForm, CopyButton, Dialog, ErrorNote, Field, field } from "./ui";
 const path = "/mcp/connections";
 const allScopes = Object.keys(mcpScopes) as McpScope[];
 type Connections = {
-  projects: (Pick<Project, "id" | "name" | "key" | "role"> & {
+  projects: (Pick<Project, "id" | "name" | "key" | "role" | "permissions"> & {
     workspaceName: string;
   })[];
   connections: McpConnection[];
@@ -39,7 +39,9 @@ export function McpConnections({
     refetchInterval: 15000,
   });
   const project = query.data?.projects.find((item) => item.id === projectId);
-  const available = project ? mcpScopesForRole(project.role) : [];
+  const available = project
+    ? mcpScopesForRole(project.role, project.permissions)
+    : [];
   const revoke = useMutation({
     mutationFn: (id: string) =>
       api<null>(`${path}/${id}`, {
@@ -203,7 +205,9 @@ export function McpConnections({
             const target = query.data.projects.find(
               (option) => option.id === item.projectId,
             );
-            const eligible = target ? mcpScopesForRole(target.role) : [];
+            const eligible = target
+              ? mcpScopesForRole(target.role, target.permissions)
+              : [];
             const effective = item.scopes.filter((scope) =>
               eligible.includes(scope),
             );

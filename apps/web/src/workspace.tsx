@@ -30,10 +30,12 @@ import type {
   BoardStatus,
   Workspace,
 } from "@charweave/contracts";
+import { hasProjectPermission } from "@charweave/contracts";
 import { Administration, Members } from "./administration";
 import { api, RequestError, sessionKey } from "./api";
 import { McpConnections } from "./mcp-connections";
 import { Issues } from "./issues";
+import { Automation, Sprints } from "./project-features";
 import { Teams } from "./teams";
 import { Login } from "./login";
 import { MfaEnrollmentForm, RecoveryCodes } from "./mfa";
@@ -68,6 +70,8 @@ function WorkspaceShell({
     | "workspaceMembers"
     | "workspaceTeams"
     | "projectMembers"
+    | "sprints"
+    | "automation"
     | "password"
     | "mfa"
   >();
@@ -454,7 +458,7 @@ function WorkspaceShell({
                     Access
                   </button>
                 )}
-                {project.role !== "viewer" && (
+                {hasProjectPermission(project, "issues") && (
                   <button
                     className="button primary"
                     onClick={() => setCreatingIssue("todo")}
@@ -482,7 +486,39 @@ function WorkspaceShell({
                 <List size={18} />
                 List
               </button>
+              <button onClick={() => setDialog("sprints")}>Sprints</button>
+              {hasProjectPermission(project, "automation") && (
+                <button onClick={() => setDialog("automation")}>
+                  Automation
+                </button>
+              )}
             </nav>
+            {dialog === "sprints" && (
+              <Sprints
+                project={project}
+                session={session}
+                close={() => setDialog(undefined)}
+                showIssues={(sprint) => {
+                  update({
+                    sprint,
+                    issue: undefined,
+                    q: undefined,
+                    status: undefined,
+                    priority: undefined,
+                    assignee: undefined,
+                  });
+                  setDialog(undefined);
+                }}
+              />
+            )}
+            {dialog === "automation" &&
+              hasProjectPermission(project, "automation") && (
+                <Automation
+                  project={project}
+                  session={session}
+                  close={() => setDialog(undefined)}
+                />
+              )}
             <Issues
               key={project.id}
               {...{ project, session, search, update }}

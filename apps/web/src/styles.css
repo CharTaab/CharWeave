@@ -664,6 +664,7 @@ a {
 }
 .view-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-4);
   padding-inline: var(--gutter);
   border-block-end: 1px solid var(--cw-border);
@@ -1202,6 +1203,48 @@ a {
   margin-block-start: var(--space-5);
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--cw-border);
+}
+.feature-heading,
+.feature-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.feature-heading {
+  justify-content: space-between;
+}
+.feature-card,
+.feature-list {
+  display: grid;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.feature-card {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--cw-border);
+  border-radius: var(--cw-radius-sm);
+}
+ul.feature-list {
+  list-style: none;
+  padding: 0;
+}
+.feature-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.feature-list label input[type="checkbox"] {
+  margin-inline-end: var(--space-2);
+}
+fieldset.feature-list {
+  min-inline-size: 0;
+  border: 1px solid var(--cw-border);
+  border-radius: var(--cw-radius-sm);
+  padding: var(--space-3);
 }
 .issue-comment-list {
   display: grid;

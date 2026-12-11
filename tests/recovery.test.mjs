@@ -36,7 +36,7 @@ function run(project, args, options) {
   assert.equal(result.status, 0, result.stderr || result.error?.message);
 }
 
-test("a cold backup restores accounts and issues into empty Compose volumes", async (t) => {
+test("a cold backup restores accounts, issues, and attachments into empty Compose volumes", async (t) => {
   enrollTestAdmin();
   const source = process.env.CW_TEST_COMPOSE_PROJECT;
   const destination = `${source}-restore-${identifier()}`;
@@ -72,6 +72,17 @@ test("a cold backup restores accounts and issues into empty Compose volumes", as
       method: "POST",
       headers: { "idempotency-key": identifier() },
       body: { title: "Restore this issue" },
+    }),
+    201,
+  );
+  const contents = "Restore these attachment bytes.";
+  const attachment = expectStatus(
+    await owner.request(`/issues/${issue.id}/attachments`, {
+      method: "POST",
+      body: {
+        name: "restore.txt",
+        content: Buffer.from(contents).toString("base64"),
+      },
     }),
     201,
   );
@@ -139,9 +150,14 @@ test("a cold backup restores accounts and issues into empty Compose volumes", as
     body: JSON.stringify(admin),
   });
   assert.equal(login.status, 200);
-  const restored = await fetch(`${origin}/issues/${issue.id}`, {
-    headers: { cookie: login.headers.get("set-cookie").split(";", 1)[0] },
-  });
+  const headers = { cookie: login.headers.get("set-cookie").split(";", 1)[0] };
+  const restored = await fetch(`${origin}/issues/${issue.id}`, { headers });
   assert.equal(restored.status, 200);
   assert.deepEqual((await restored.json()).data, issue);
+  const restoredFile = await fetch(
+    `${origin}/issues/${issue.id}/attachments/${attachment.id}`,
+    { headers },
+  );
+  assert.equal(restoredFile.status, 200);
+  assert.equal(await restoredFile.text(), contents);
 });

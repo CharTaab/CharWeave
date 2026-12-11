@@ -47,7 +47,7 @@ import { ApiError, parse, respond } from "./http.js";
 import { Store } from "./store.js";
 import { Work } from "./work.js";
 
-function version(request: FastifyRequest, resource = "issue") {
+export function version(request: FastifyRequest, resource = "issue") {
   const header = request.headers["if-match"];
   const match =
     typeof header === "string" ? /^"([1-9][0-9]{0,9})"$/.exec(header) : null;

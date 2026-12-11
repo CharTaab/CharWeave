@@ -14,7 +14,7 @@
     "typecheck": "tsc -b && pnpm --filter @charweave/web typecheck",
     "lint": "prettier --check .",
     "test": "pnpm build:server && node --test tests/unit.test.mjs",
-    "test:integration": "node --test --test-concurrency=1 tests/integration.test.mjs tests/lifecycle.test.mjs tests/mcp.test.mjs",
+    "test:integration": "node --test --test-concurrency=1 tests/integration.test.mjs tests/lifecycle.test.mjs tests/mcp.test.mjs tests/project-features.test.mjs",
     "test:recovery": "node --test tests/recovery.test.mjs",
     "test:server": "node --test tests/server.test.mjs",
     "test:e2e": "playwright test",

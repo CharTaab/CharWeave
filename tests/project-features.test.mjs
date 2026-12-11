@@ -1,0 +1,391 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import {
+  admin,
+  client,
+  enrollTestAdmin,
+  expectStatus,
+  identifier,
+  testPassword,
+} from "./fixture.mjs";
+
+test("issue tools, sprint lifecycle, automation, and delegated permissions", async () => {
+  enrollTestAdmin();
+  const owner = client();
+  const member = client();
+  const outside = client();
+  const suffix = identifier();
+  const password = testPassword();
+  const username = `planner-${suffix}`;
+  const post = (who, path, body) => who.request(path, { method: "POST", body });
+  const patch = (who, path, body, version) =>
+    who.request(path, {
+      method: "PATCH",
+      body,
+      headers:
+        version === undefined ? undefined : { "if-match": `"${version}"` },
+    });
+  const remove = (who, path) => who.request(path, { method: "DELETE" });
+  expectStatus(await post(owner, "/auth/login", admin), 200);
+  expectStatus(
+    await post(owner, "/admin/users", {
+      displayName: "Sprint planner",
+      email: `${username}@example.test`,
+      username,
+      password,
+    }),
+    201,
+  );
+  expectStatus(await post(member, "/auth/login", { username, password }), 200);
+  expectStatus(
+    await post(member, "/auth/password/change", {
+      currentPassword: password,
+      newPassword: testPassword(),
+    }),
+    200,
+  );
+  const workspace = expectStatus(
+    await post(owner, "/workspaces", {
+      name: "Product planning",
+      slug: `features-${suffix}`,
+    }),
+    201,
+  );
+  const projects = `/workspaces/${workspace.id}/projects`;
+  const project = expectStatus(
+    await post(owner, projects, { name: "Delivery", key: "FEAT" }),
+    201,
+  );
+  const other = expectStatus(
+    await post(owner, projects, { name: "Another project", key: "ELSE" }),
+    201,
+  );
+  const projectPath = `/projects/${project.id}`;
+  const otherPath = `/projects/${other.id}`;
+  const roles = `${projectPath}/roles`;
+  const grant = (role) =>
+    post(owner, `${projectPath}/members`, { username, role });
+  const newIssue = (who, path, body) =>
+    who.request(`${path}/issues`, {
+      method: "POST",
+      headers: { "idempotency-key": randomUUID() },
+      body,
+    });
+  expectStatus(
+    await post(owner, `/workspaces/${workspace.id}/members`, { username }),
+    201,
+  );
+  expectStatus(await grant("viewer"), 201);
+  expectStatus(
+    await post(member, roles, {
+      name: "Elevated",
+      permissions: ["automation"],
+    }),
+    403,
+  );
+  const role = expectStatus(
+    await post(owner, roles, {
+      name: "Planner",
+      permissions: ["checklists", "attachments", "sprintScope", "sprints"],
+    }),
+    201,
+  );
+  expectStatus(
+    await post(owner, roles, { name: "Invalid", permissions: ["admin"] }),
+    400,
+  );
+  expectStatus(
+    await post(owner, `${otherPath}/members`, { username, role: role.id }),
+    404,
+  );
+  expectStatus(await grant(role.id), 201);
+  expectStatus(await remove(owner, `${roles}/${role.id}`), 409);
+
+  const issue = expectStatus(
+    await newIssue(owner, projectPath, { title: "Ship the project" }),
+    201,
+  );
+  const otherIssue = expectStatus(
+    await newIssue(owner, otherPath, { title: "Private work" }),
+    201,
+  );
+  const issuePath = `/issues/${issue.id}`;
+  const otherIssuePath = `/issues/${otherIssue.id}`;
+  expectStatus(
+    await newIssue(member, projectPath, { title: "Missing issue grant" }),
+    403,
+  );
+  expectStatus(
+    await newIssue(owner, otherPath, {
+      title: "Cross-project child",
+      parentId: issue.id,
+    }),
+    404,
+  );
+  const child = expectStatus(
+    await newIssue(owner, projectPath, {
+      title: "Write checklist",
+      parentId: issue.id,
+    }),
+    201,
+  );
+  expectStatus(
+    await newIssue(owner, projectPath, {
+      title: "Too deeply nested",
+      parentId: child.id,
+    }),
+    404,
+  );
+  assert.equal(
+    expectStatus(await member.request(`${issuePath}/subtasks`), 200)[0].id,
+    child.id,
+  );
+  expectStatus(await member.request(`${otherIssuePath}/subtasks`), 404);
+
+  const checklists = `${issuePath}/checklists`;
+  const checklist = expectStatus(
+    await post(member, checklists, { name: "Release checks" }),
+    201,
+  );
+  const item = expectStatus(
+    await post(member, `${checklists}/${checklist.id}/items`, {
+      title: "Verify rollout",
+    }),
+    201,
+  );
+  const itemPath = `${issuePath}/checklist-items/${item.id}`;
+  expectStatus(
+    await patch(owner, `${otherIssuePath}/checklist-items/${item.id}`, {
+      done: true,
+    }),
+    404,
+  );
+  assert.equal(
+    expectStatus(await patch(member, itemPath, { done: true }), 200).done,
+    true,
+  );
+  assert.equal(
+    expectStatus(await owner.request(checklists), 200)[0].items[0].done,
+    true,
+  );
+
+  const attachments = `${issuePath}/attachments`;
+  const content = Buffer.alloc(1024 * 1024, "x");
+  expectStatus(
+    await post(member, attachments, {
+      name: "fake.png",
+      content: Buffer.from("not a PNG").toString("base64"),
+    }),
+    400,
+  );
+  const attachment = expectStatus(
+    await post(member, attachments, {
+      name: "notes.txt",
+      content: content.toString("base64"),
+    }),
+    201,
+  );
+  const file = `${attachments}/${attachment.id}`;
+  expectStatus(await outside.request(file), 401);
+  expectStatus(
+    await owner.request(`${otherIssuePath}/attachments/${attachment.id}`),
+    404,
+  );
+  const response = await fetch(
+    new URL(`/api/v1${file}`, process.env.CW_TEST_ORIGIN),
+    {
+      headers: { cookie: owner.cookie() },
+    },
+  );
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-disposition"), /^attachment/);
+  assert.equal(
+    response.headers.get("content-type"),
+    "application/octet-stream",
+  );
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
+
+  const sprintBody = {
+    name: "Iteration one",
+    goal: "Complete release work",
+    startDate: "2026-12-01",
+    endDate: "2026-12-12",
+  };
+  const sprintPath = `${projectPath}/sprints`;
+  const sprint = expectStatus(await post(member, sprintPath, sprintBody), 201);
+  const foreignSprint = expectStatus(
+    await post(owner, `${otherPath}/sprints`, sprintBody),
+    201,
+  );
+  const later = expectStatus(
+    await post(owner, sprintPath, { ...sprintBody, name: "Iteration two" }),
+    201,
+  );
+  expectStatus(
+    await patch(
+      member,
+      `${issuePath}/sprint`,
+      { sprintId: foreignSprint.id },
+      issue.version,
+    ),
+    404,
+  );
+  expectStatus(
+    await patch(
+      member,
+      `${issuePath}/sprint`,
+      { sprintId: sprint.id },
+      issue.version,
+    ),
+    200,
+  );
+  expectStatus(
+    await patch(
+      owner,
+      `/issues/${child.id}/sprint`,
+      { sprintId: sprint.id },
+      child.version,
+    ),
+    200,
+  );
+  const transitionIssue = (who, id, status, version) =>
+    who.request(`/issues/${id}/transition`, {
+      method: "POST",
+      headers: { "if-match": `"${version}"` },
+      body: { status },
+    });
+  expectStatus(
+    await transitionIssue(owner, child.id, "done", child.version + 1),
+    200,
+  );
+  expectStatus(
+    await post(member, `${sprintPath}/${sprint.id}/transition`, {
+      state: "active",
+    }),
+    201,
+  );
+  expectStatus(
+    await post(owner, `${sprintPath}/${later.id}/transition`, {
+      state: "active",
+    }),
+    409,
+  );
+  expectStatus(
+    await post(member, `${sprintPath}/${sprint.id}/transition`, {
+      state: "completed",
+    }),
+    201,
+  );
+  const history = expectStatus(
+    await member.request(`${sprintPath}/${sprint.id}/history`),
+    200,
+  );
+  assert.equal(history[0].issues.length, 2);
+  assert.equal(history[0].issues.filter((entry) => entry.done).length, 1);
+  assert.equal(
+    expectStatus(await member.request(issuePath), 200).sprintId,
+    null,
+  );
+  assert.equal(
+    expectStatus(await member.request(`/issues/${child.id}`), 200).sprintId,
+    sprint.id,
+  );
+
+  const automation = `${projectPath}/automation`;
+  const rule = {
+    name: "Prioritize new bugs",
+    trigger: "issue.created",
+    issueType: "bug",
+    action: { type: "priority", value: "urgent" },
+  };
+  expectStatus(await post(member, automation, rule), 403);
+  expectStatus(
+    await patch(owner, `${roles}/${role.id}`, {
+      name: role.name,
+      permissions: ["automation", "issues"],
+    }),
+    200,
+  );
+  expectStatus(await post(member, automation, rule), 201);
+  const autoIssue = expectStatus(
+    await newIssue(owner, projectPath, { title: "Apply rule", type: "bug" }),
+    201,
+  );
+  assert.equal(autoIssue.priority, "urgent");
+  expectStatus(await patch(member, itemPath, { done: false }), 403);
+  expectStatus(await remove(member, file), 403);
+  expectStatus(
+    await post(member, `${sprintPath}/${later.id}/transition`, {
+      state: "active",
+    }),
+    403,
+  );
+  expectStatus(
+    await patch(owner, `${roles}/${role.id}`, {
+      name: role.name,
+      permissions: [],
+    }),
+    200,
+  );
+  const untouched = expectStatus(
+    await newIssue(owner, projectPath, {
+      title: "Rule owner lost access",
+      type: "bug",
+    }),
+    201,
+  );
+  assert.equal(untouched.priority, "normal");
+  const runs = expectStatus(
+    await owner.request(`${projectPath}/automation-runs`),
+    200,
+  );
+  assert.deepEqual(
+    runs.slice(0, 2).map((run) => run.outcome),
+    ["skipped", "applied"],
+  );
+  const moveRule = expectStatus(
+    await post(owner, automation, {
+      name: "Finish reviewed work",
+      trigger: "issue.moved",
+      status: "in_progress",
+      action: { type: "status", value: "done" },
+    }),
+    201,
+  );
+  const moved = expectStatus(
+    await transitionIssue(
+      owner,
+      autoIssue.id,
+      "in_progress",
+      autoIssue.version,
+    ),
+    200,
+  );
+  assert.equal(moved.status, "done");
+  assert.equal(moved.version, autoIssue.version + 2);
+  expectStatus(
+    await patch(owner, `${automation}/${moveRule.id}`, { enabled: false }),
+    200,
+  );
+  assert.equal(
+    expectStatus(
+      await transitionIssue(owner, autoIssue.id, "in_progress", moved.version),
+      200,
+    ).status,
+    "in_progress",
+  );
+  expectStatus(await remove(owner, `${automation}/${moveRule.id}`), 200);
+  expectStatus(
+    await post(owner, `${sprintPath}/${later.id}/transition`, {
+      state: "cancelled",
+      reason: "Planning changed",
+    }),
+    201,
+  );
+  expectStatus(await member.request(`${projectPath}/automation-runs`), 403);
+  expectStatus(await remove(owner, file), 200);
+  expectStatus(await remove(owner, `${checklists}/${checklist.id}`), 200);
+  expectStatus(await grant("viewer"), 201);
+  expectStatus(await remove(owner, `${roles}/${role.id}`), 200);
+});

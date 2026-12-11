@@ -21,6 +21,8 @@ import { McpController } from "./mcp.js";
 import { Mfa } from "./mfa.js";
 import { Store } from "./store.js";
 import { Work } from "./work.js";
+import { ProjectFeatures } from "./project-features.js";
+import { ProjectFeaturesController } from "./project-features-controller.js";
 
 type Failure = { status: number; code: string; message: string };
 function errorResponse(error: unknown, id: string): Failure {
@@ -97,9 +99,10 @@ class Errors implements ExceptionFilter {
     AuthController,
     HealthController,
     WorkController,
+    ProjectFeaturesController,
     McpController,
   ],
-  providers: [Accounts, Mfa, Store, Work],
+  providers: [Accounts, Mfa, Store, Work, ProjectFeatures],
 })
 class AppModule {}
 
@@ -111,6 +114,13 @@ async function start() {
     genReqId: () => randomUUID(),
   });
   const instance = adapter.getInstance();
+  instance.addHook("onRoute", (route) => {
+    if (
+      route.method === "POST" &&
+      route.url === "/api/v1/issues/:id/attachments"
+    )
+      route.bodyLimit = 1536 * 1024;
+  });
   instance.addHook("onRequest", async (request, reply) => {
     reply
       .header("Cache-Control", "no-store")

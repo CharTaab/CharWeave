@@ -29,6 +29,7 @@ import type {
   McpConnection,
   McpScope,
   ProjectRole,
+  ProjectPermission,
   User,
 } from "@charweave/contracts";
 import { one, rows, sql } from "@charweave/db";
@@ -58,7 +59,11 @@ const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 const connectionFields = sql`c.id, c.project_id AS "projectId", c.label,
   c.scopes, c.expires_at AS "expiresAt"`;
-type Grant = McpConnection & { role: ProjectRole; user: User };
+type Grant = McpConnection & {
+  role: ProjectRole;
+  permissions?: ProjectPermission[];
+  user: User;
+};
 
 @Controller()
 export class McpController {
@@ -78,10 +83,12 @@ export class McpController {
         name: string;
         workspaceName: string;
         role: ProjectRole;
+        permissions?: ProjectPermission[];
       }>(
         db,
         sql`
-        SELECT p.id, p.key, p.name, w.name AS "workspaceName", m.role FROM project_members m
+        SELECT p.id, p.key, p.name, w.name AS "workspaceName", m.role, cr.permissions FROM project_members m
+        LEFT JOIN project_roles cr ON cr.id = m.custom_role_id
         JOIN projects p ON p.id = m.project_id JOIN workspaces w ON w.id = p.workspace_id
         WHERE m.user_id = ${user.id} ORDER BY w.name, p.name, p.key`,
       );
@@ -104,7 +111,7 @@ export class McpController {
       async ({ user }) => {
         const input = parse(mcpConnectionInput, body);
         const project = await this.work.project(input.projectId, user);
-        const allowed = mcpScopesForRole(project.role);
+        const allowed = mcpScopesForRole(project.role, project.permissions);
         if (!input.scopes.every((scope) => allowed.includes(scope)))
           throw forbidden();
         const db = this.store.db;
@@ -198,12 +205,13 @@ export class McpController {
       const grant = await one<Grant>(
         db,
         sql`
-        SELECT ${connectionFields}, m.role,
+        SELECT ${connectionFields}, m.role, cr.permissions,
           json_build_object('id', u.id, 'username', u.username, 'displayName', u.display_name,
             'isAdmin', false, 'mustChangePassword', false) AS "user"
         FROM mcp_connections c JOIN users u ON u.id = c.user_id
         JOIN credentials p ON p.user_id = u.id
         JOIN project_members m ON m.project_id = c.project_id AND m.user_id = u.id
+        LEFT JOIN project_roles cr ON cr.id = m.custom_role_id
         WHERE c.token_digest = ${hashToken(token)} AND c.expires_at > now()
           AND c.account_revision = u.revision AND u.state = 'active' AND p.temporary_until IS NULL`,
       );
@@ -284,7 +292,7 @@ export class McpController {
     const { projectId, user } = grant;
     const actor = { user, requestId };
     const allowed = grant.scopes.filter((scope) =>
-      mcpScopesForRole(grant.role).includes(scope),
+      mcpScopesForRole(grant.role, grant.permissions).includes(scope),
     );
     if (!allowed.length) {
       server.server.setRequestHandler(ListToolsRequestSchema, () => ({

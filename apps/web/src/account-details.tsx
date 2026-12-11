@@ -335,7 +335,9 @@ export function AccountDetails({
                         {grant.name}
                         <small>Project · {grant.key}</small>
                       </span>
-                      <span className="role-label">{grant.role}</span>
+                      <span className="role-label">
+                        {grant.customRoleName ?? grant.role}
+                      </span>
                     </li>
                   ))}
                   {!access.data.workspaceGrants.length &&

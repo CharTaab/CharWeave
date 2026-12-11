@@ -27,6 +27,28 @@ export const statusCategory = z.enum(["todo", "in_progress", "done"]);
 export const priority = z.enum(["urgent", "high", "normal", "low"]);
 export const issueType = z.enum(["task", "bug", "story"]);
 export const projectRole = z.enum(["admin", "contributor", "viewer"]);
+export const projectPermissions = {
+  issues: "Create, edit, and move issues",
+  comments: "Post comments",
+  checklists: "Change checklists",
+  attachments: "Upload attachments",
+  sprintScope: "Plan sprint issues",
+  sprints: "Manage sprints",
+  automation: "Manage automation",
+} as const;
+export type ProjectPermission = keyof typeof projectPermissions;
+const permissionNames = Object.keys(projectPermissions) as ProjectPermission[];
+export function hasProjectPermission(
+  project: { role: ProjectRole; permissions?: ProjectPermission[] },
+  permission: ProjectPermission,
+) {
+  return (
+    project.role === "admin" ||
+    (project.role === "contributor"
+      ? permission !== "sprints" && permission !== "automation"
+      : Boolean(project.permissions?.includes(permission)))
+  );
+}
 export const issueOrder = z.enum(["newest", "oldest"]);
 export const mfaCode = z
   .string()
@@ -123,7 +145,7 @@ export const projectInput = z.strictObject({
 });
 export const projectMemberInput = z.strictObject({
   username,
-  role: projectRole,
+  role: z.union([projectRole, uuid]),
 });
 export const createBoardColumnInput = z.strictObject({
   name: z
@@ -155,6 +177,7 @@ const issueFields = {
 };
 export const createIssueInput = z.strictObject({
   title,
+  parentId: uuid.optional(),
   assigneeId: issueFields.assigneeId.optional(),
   description: issueFields.description.default(""),
   priority: priority.default("normal"),
@@ -171,6 +194,7 @@ export const issueQuery = z.strictObject({
   q: z.string().trim().max(120).default(""),
   status: statusId.optional(),
   priority: priority.optional(),
+  sprint: z.union([uuid, z.literal("backlog")]).optional(),
   assignee: z.union([uuid, z.literal("unassigned")]).optional(),
   sort: issueOrder.default("newest"),
   cursor: z
@@ -257,6 +281,7 @@ export type Project = {
   key: string;
   description: string;
   role: ProjectRole;
+  permissions?: ProjectPermission[];
 };
 export type Issue = {
   id: string;
@@ -271,9 +296,119 @@ export type Issue = {
   dueDate: string | null;
   reporter: string;
   assignee: IssueAssignee | null;
+  parentId: string | null;
+  sprintId: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
+};
+const shortText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine((value) => !value.includes("\0"));
+export const customRoleInput = z.strictObject({
+  name: shortText.refine(
+    (value) =>
+      !Object.keys(projectRole.enum).some(
+        (role) => role === value.toLowerCase(),
+      ) && value.toLowerCase() !== "administrator",
+  ),
+  permissions: z
+    .array(z.enum(permissionNames))
+    .max(permissionNames.length)
+    .refine((values) => new Set(values).size === values.length),
+});
+export type CustomRoleInput = z.infer<typeof customRoleInput>;
+export type CustomRole = CustomRoleInput & { id: string };
+export const checklistInput = z.strictObject({ name: shortText });
+export const checklistItemInput = z.strictObject({
+  title: title.refine((value) => !value.includes("\0")),
+});
+export const checklistItemUpdate = z.strictObject({ done: z.boolean() });
+export type ChecklistItem = { id: string; title: string; done: boolean };
+export type Checklist = { id: string; name: string; items: ChecklistItem[] };
+export const attachmentMaxBytes = 1024 * 1024;
+export const attachmentInput = z.strictObject({
+  name: shortText,
+  content: z
+    .string()
+    .min(4)
+    .max(4 * Math.ceil(attachmentMaxBytes / 3))
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
+export type Attachment = {
+  id: string;
+  name: string;
+  size: number;
+  uploaderId: string;
+  createdAt: string;
+};
+export const sprintInput = z
+  .strictObject({
+    name: shortText,
+    goal: z
+      .string()
+      .trim()
+      .min(1)
+      .max(500)
+      .refine((value) => !value.includes("\0")),
+    startDate: issueFields.dueDate.unwrap(),
+    endDate: issueFields.dueDate.unwrap(),
+  })
+  .refine(({ startDate, endDate }) => startDate <= endDate);
+export const sprintState = z.enum([
+  "draft",
+  "active",
+  "completed",
+  "cancelled",
+]);
+export const sprintTransitionInput = z
+  .strictObject({
+    state: z.enum(["active", "completed", "cancelled"]),
+    reason: shortText.optional(),
+  })
+  .refine((value) => value.state !== "cancelled" || Boolean(value.reason));
+export const sprintAssignmentInput = z.strictObject({
+  sprintId: uuid.nullable(),
+});
+export type SprintInput = z.infer<typeof sprintInput>;
+export type Sprint = SprintInput & {
+  id: string;
+  state: z.infer<typeof sprintState>;
+  startedAt: string | null;
+  closedAt: string | null;
+  closeReason: string | null;
+};
+export type SprintHistory = {
+  id: string;
+  event: string;
+  createdAt: string;
+  issues: { id: string; key: string; title: string; done: boolean }[];
+};
+export const automationInput = z.strictObject({
+  name: shortText,
+  trigger: z.enum(["issue.created", "issue.moved"]),
+  issueType: issueType.optional(),
+  status: statusId.optional(),
+  action: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("priority"), value: priority }),
+    z.strictObject({ type: z.literal("status"), value: statusId }),
+  ]),
+});
+export type AutomationInput = z.infer<typeof automationInput>;
+export type AutomationRule = AutomationInput & {
+  id: string;
+  enabled: boolean;
+  ownerId: string;
+};
+export type AutomationRun = {
+  id: string;
+  ruleName: string;
+  issueKey: string;
+  outcome: "applied" | "skipped";
+  createdAt: string;
 };
 export type IssueAssignee = { id: string; displayName: string };
 export type IssueComment = {
@@ -299,7 +434,13 @@ export type AccountAccess = {
   state: AccountState;
   passwordChangeRequired: boolean;
   workspaceGrants: { id: string; name: string; role: Workspace["role"] }[];
-  projectGrants: { id: string; name: string; key: string; role: ProjectRole }[];
+  projectGrants: {
+    id: string;
+    name: string;
+    key: string;
+    role: ProjectRole;
+    customRoleName: string | null;
+  }[];
 };
 export type AuditEvent = {
   id: string;
@@ -325,16 +466,19 @@ export const mcpScopes = {
 export type McpScope = keyof typeof mcpScopes;
 const mcScope = z.enum(Object.keys(mcpScopes) as [McpScope, ...McpScope[]]);
 
-export function mcpScopesForRole(role: ProjectRole): McpScope[] {
+export function mcpScopesForRole(
+  role: ProjectRole,
+  permissions?: ProjectPermission[],
+): McpScope[] {
   const read = ["project_read", "board_read", "issues_read"] as const;
-  if (role === "viewer") return [...read];
+  if (!hasProjectPermission({ role, permissions }, "issues")) return [...read];
   const contribute = [
     ...read,
     "issue_create",
     "issue_edit",
     "issue_move",
   ] as const;
-  if (role === "contributor") return [...contribute];
+  if (role !== "admin") return [...contribute];
   return [...contribute, "column_add", "column_rename", "members_read"];
 }
 

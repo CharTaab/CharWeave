@@ -235,6 +235,82 @@ test("signed-in users create and move issues across board and list views", async
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByRole("table")).toBeVisible();
 
+  await page.getByRole("button", { name: "Access", exact: true }).click();
+  await page.getByRole("button", { name: "New role" }).click();
+  await page.getByLabel("Role name").fill("Checklist reviewer");
+  await page.getByLabel("Change checklists").check();
+  await page.getByRole("button", { name: "Save role" }).click();
+  await expect(
+    page
+      .getByLabel("Project role")
+      .locator("option")
+      .filter({ hasText: "Checklist reviewer" }),
+  ).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Sprints", exact: true }).click();
+  await page.getByRole("button", { name: "New sprint" }).click();
+  await page.getByLabel("Sprint name").fill("Release sprint");
+  await page.getByLabel("Sprint goal").fill("Deliver the release");
+  await page.getByLabel("Start date").fill("2026-12-01");
+  await page.getByLabel("End date").fill("2026-12-12");
+  await page.getByRole("button", { name: "Create sprint" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Release sprint" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Start sprint" }).click();
+  await expect(
+    page.getByRole("dialog").getByText("active", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await page.getByRole("button", { name: "New rule", exact: true }).click();
+  await page.getByLabel("Rule name").fill("Prioritize new issues");
+  await page.getByLabel("New priority").selectOption("urgent");
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await expect(
+    page.getByText("Prioritize new issues", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page
+    .getByRole("button", { name: /Ship the workspace foundation/ })
+    .click();
+  await page
+    .getByLabel("Sprint", { exact: true })
+    .selectOption({ label: "Release sprint" });
+  await page.getByRole("button", { name: "Add subtask" }).click();
+  await page.getByLabel("Subtask title").fill("Review the release");
+  await page.getByRole("button", { name: "Create subtask" }).click();
+  await expect(
+    page.getByRole("region", { name: "Issue subtasks" }),
+  ).toContainText("Review the release");
+  await page.getByRole("button", { name: "Add checklist" }).click();
+  await page.getByLabel("Checklist name").fill("Acceptance");
+  await page.getByRole("button", { name: "Create checklist" }).click();
+  await page.getByLabel("Checklist item").fill("Confirm the build");
+  await page.getByRole("button", { name: "Add item" }).click();
+  const checklistItem = page.getByRole("checkbox", {
+    name: "Confirm the build",
+  });
+  await checklistItem.click();
+  await expect(checklistItem).toBeChecked();
+  await expect(page.getByText("1/1 complete")).toBeVisible();
+  await page.getByRole("button", { name: "Add attachment" }).click();
+  await page.getByLabel("File", { exact: true }).setInputFiles({
+    name: "release.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Release notes"),
+  });
+  await page.getByRole("button", { name: "Upload file" }).click();
+  const attachment = page.getByRole("link", { name: /release.txt/ });
+  await expect(attachment).toBeVisible();
+  const download = page.waitForEvent("download");
+  await attachment.click();
+  expect((await download).suggestedFilename()).toBe("release.txt");
+  await page.keyboard.press("Escape");
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(
