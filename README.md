@@ -75,21 +75,32 @@ Use **Account menu → MCP connections** to grant selected actions on a project.
 
 ## Deploy on a server
 
-Point a DNS hostname at the host and allow inbound TCP ports 80 and 443 for Caddy’s certificate validation and HTTPS traffic. From the repository checkout on the server:
+Install Git and Docker with Docker Compose 2.24.4 or later on the server. Point a DNS hostname, such as `work.example.org`, at the server's public IP address. Allow inbound TCP ports 80 and 443 in the firewall and any cloud provider firewall. Caddy uses these ports to obtain and renew the HTTPS certificate.
+
+Clone the repository on the server and create its configuration:
 
 ```sh
-export CHARWEAVE_DOMAIN=work.example.org
-docker compose -f compose.yaml -f compose.server.yaml up --build -d --wait
-docker compose -f compose.yaml -f compose.server.yaml exec api charweave admin create --username admin --email admin@example.org
+git clone https://github.com/parsahaqiqat/CharWeave.git
+cd CharWeave
+cp .env.server.example .env
 ```
 
-Replace the example hostname and email. Open the HTTPS address for your hostname. An authenticator is optional for every account, including administrators. To enable it, choose **Account menu → Set up two-factor authentication** and save the one-time recovery codes offline. Once enabled, sign-in requires an authenticator or recovery code. To turn it off, use the account menu and confirm your password and a code.
+Edit `.env` and replace `work.example.org` with your hostname only, without `https://`, a port, or a path. Save the file, then start CharWeave and create the first administrator. Replace the example email with your own.
+
+```sh
+docker compose up --build -d --wait
+docker compose exec api charweave admin create --username admin --email admin@example.org
+```
+
+Enter and confirm a unique password of at least 12 characters at the hidden prompts. Open `https://work.example.org` using your own hostname and sign in. The first build may take several minutes. The saved `.env` selects the HTTPS profile for future Compose commands, including after reconnecting to the server.
+
+An authenticator is optional for every account, including administrators. To enable it, choose **Account menu → Set up two-factor authentication** and save the one-time recovery codes offline. Once enabled, sign-in requires an authenticator or recovery code. To turn it off, use the account menu and confirm your password and a code.
 
 Only the gateway publishes host ports. PostgreSQL runs inside Compose on a private Docker network. Keep the original project name, configuration, and named volumes across restarts and upgrades.
 
 ### Operate and troubleshoot
 
-Use the same Compose files and environment as your installation. For server commands, include `-f compose.yaml -f compose.server.yaml`.
+Run these commands from the installation directory. The server configuration in `.env` selects both Compose files automatically. If you configured the server using shell variables instead, include `-f compose.yaml -f compose.server.yaml` and set `CHARWEAVE_DOMAIN` for each session.
 
 | Situation                              | Where to look                                                                                                                                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

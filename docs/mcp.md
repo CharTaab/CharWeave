@@ -16,11 +16,10 @@ docker compose up --build -d --wait
 
 The local endpoint is `http://localhost:8080/api/v1/mcp`, or the port selected with `CHARWEAVE_PORT`.
 
-For a server installation, set the public hostname and start the HTTPS profile:
+For a server installation, follow the [server deployment instructions](../README.md#deploy-on-a-server) to save the hostname in `.env`. Then start the HTTPS profile:
 
 ```sh
-export CHARWEAVE_DOMAIN=work.example.org
-docker compose -f compose.yaml -f compose.server.yaml up --build -d --wait
+docker compose up --build -d --wait
 ```
 
 The remote endpoint is `https://work.example.org/api/v1/mcp`. Use the same public hostname that users use for the web application. Do not expose the API container directly.
