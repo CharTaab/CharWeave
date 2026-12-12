@@ -1485,6 +1485,12 @@ fieldset.feature-list {
     inline-size: 43px;
     block-size: 43px;
   }
+  .view-tabs {
+    gap: 0 var(--space-2);
+  }
+  .view-tabs button {
+    padding-inline: var(--space-1);
+  }
 }
 @media (max-width: 510px) {
   .issue-table {

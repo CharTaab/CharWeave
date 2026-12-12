@@ -41,6 +41,11 @@ async function audit(page: Page, name: string, viewports = [desktop, mobile]) {
         overflowingCalendarDays: [
           ...document.querySelectorAll<HTMLElement>(".calendar-day"),
         ].filter((el) => el.scrollWidth > el.clientWidth).length,
+        projectNavigationRows: new Set(
+          [...document.querySelectorAll(".view-tabs button")].map((el) =>
+            Math.round(el.getBoundingClientRect().top),
+          ),
+        ).size,
         clippedMenus: [
           ...document.querySelectorAll(
             ".profile[open] .profile-menu, .status-menu[open] .status-options",
@@ -70,6 +75,9 @@ async function audit(page: Page, name: string, viewports = [desktop, mobile]) {
     expect.soft(layout.clippedMenus, label).toBe(0);
     if (mode.viewport.width === mobile.width) {
       expect.soft(layout.wideScrollAreas, label).toBe(0);
+      if (name === "list") {
+        expect.soft(layout.projectNavigationRows, label).toBeLessThanOrEqual(2);
+      }
       if (name === "new-issue") {
         const status = await page
           .getByRole("dialog")
