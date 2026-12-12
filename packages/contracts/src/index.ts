@@ -35,6 +35,8 @@ export const projectPermissions = {
   sprintScope: "Plan sprint issues",
   sprints: "Manage sprints",
   automation: "Manage automation",
+  sharedViews: "Manage shared project views",
+  exportIssues: "Export project issues to CSV",
 } as const;
 export type ProjectPermission = keyof typeof projectPermissions;
 const permissionNames = Object.keys(projectPermissions) as ProjectPermission[];
@@ -45,7 +47,10 @@ export function hasProjectPermission(
   return (
     project.role === "admin" ||
     (project.role === "contributor"
-      ? permission !== "sprints" && permission !== "automation"
+      ? permission !== "sprints" &&
+        permission !== "automation" &&
+        permission !== "sharedViews" &&
+        permission !== "exportIssues"
       : Boolean(project.permissions?.includes(permission)))
   );
 }
@@ -192,25 +197,35 @@ export const editIssueInput = z
 export const transitionInput = z.strictObject({ status: statusId });
 export const issueArchiveInput = z.strictObject({ archived: z.boolean() });
 const dueDateFilter = issueFields.dueDate.unwrap().optional();
-export const issueQuery = z
-  .strictObject({
-    q: z.string().trim().max(120).default(""),
-    status: statusId.optional(),
-    priority: priority.optional(),
-    sprint: z.union([uuid, z.literal("backlog")]).optional(),
-    archived: z.literal("only").optional(),
-    dueFrom: dueDateFilter,
-    dueTo: dueDateFilter,
-    assignee: z.union([uuid, z.literal("unassigned")]).optional(),
-    sort: issueOrder.default("newest"),
+const issueFilter = z.strictObject({
+  q: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((value) => !value.includes("\0"))
+    .default(""),
+  status: statusId.optional(),
+  priority: priority.optional(),
+  sprint: z.union([uuid, z.literal("backlog")]).optional(),
+  archived: z.literal("only").optional(),
+  dueFrom: dueDateFilter,
+  dueTo: dueDateFilter,
+  assignee: z.union([uuid, z.literal("unassigned")]).optional(),
+  sort: issueOrder.default("newest"),
+});
+const inDateOrder = ({ dueFrom, dueTo }: z.infer<typeof issueFilter>) =>
+  !dueFrom || !dueTo || dueFrom <= dueTo;
+export const issueExportQuery = issueFilter.refine(inDateOrder, {
+  path: ["dueTo"],
+});
+export const issueQuery = issueFilter
+  .extend({
     cursor: z
       .string()
       .regex(/^[\w-]{1,150}$/)
       .optional(),
   })
-  .refine(({ dueFrom, dueTo }) => !dueFrom || !dueTo || dueFrom <= dueTo, {
-    path: ["dueTo"],
-  });
+  .refine(inDateOrder, { path: ["dueTo"] });
 export const issueActivityQuery = z.strictObject({
   cursor: z
     .string()
@@ -236,6 +251,42 @@ export const issueCommentQuery = z.strictObject({
     .optional(),
 });
 export type IssueQuery = z.infer<typeof issueQuery>;
+export const issueGrouping = z.enum(["status", "priority", "assignee"]);
+export const savedViewSettings = z.strictObject({
+  view: z.enum(["list", "calendar", "archive"]).optional(),
+  month: z
+    .string()
+    .regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/)
+    .optional(),
+  q: issueFilter.shape.q.unwrap().optional(),
+  status: statusId.optional(),
+  priority: priority.optional(),
+  assignee: z
+    .union([uuid, z.literal("unassigned"), z.literal("me")])
+    .optional(),
+  sprint: z.union([uuid, z.literal("backlog")]).optional(),
+  sort: z.literal("oldest").optional(),
+  groupBy: issueGrouping.optional(),
+});
+export type SavedViewSettings = z.infer<typeof savedViewSettings>;
+export const savedViewInput = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .refine((value) => !value.includes("\0")),
+  visibility: z.enum(["personal", "project"]),
+  settings: savedViewSettings,
+});
+export type SavedViewInput = z.infer<typeof savedViewInput>;
+export const savedViewUpdate = savedViewInput.omit({ visibility: true });
+export type SavedView = SavedViewInput & {
+  id: string;
+  pinned: boolean;
+  editable: boolean;
+};
+export const savedViewPinInput = z.strictObject({ pinned: z.boolean() });
 export type CreateIssue = z.infer<typeof createIssueInput>;
 export type EditIssue = z.infer<typeof editIssueInput>;
 

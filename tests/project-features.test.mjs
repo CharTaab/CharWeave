@@ -7,10 +7,11 @@ import {
   enrollTestAdmin,
   expectStatus,
   identifier,
+  origin,
   testPassword,
 } from "./fixture.mjs";
 
-test("issue tools, sprint lifecycle, automation, and delegated permissions", async () => {
+test("issue tools, sprint lifecycle, automation, saved views, and export permissions", async () => {
   enrollTestAdmin();
   const owner = client();
   const member = client();
@@ -491,4 +492,107 @@ test("issue tools, sprint lifecycle, automation, and delegated permissions", asy
     ).items.map(({ type }) => type),
     ["issue.create"],
   );
+
+  const views = `${projectPath}/views`;
+  const saved = {
+    name: "My work",
+    visibility: "personal",
+    settings: { view: "list", assignee: "me", sort: "oldest" },
+  };
+  const personal = expectStatus(await post(member, views, saved), 201);
+  assert.deepEqual(personal.settings, saved.settings);
+  const listViews = async (who) => expectStatus(await who.request(views), 200);
+  assert.deepEqual(await listViews(owner), []);
+  expectStatus(await remove(owner, `${views}/${personal.id}`), 404);
+  expectStatus(
+    await patch(owner, `${views}/${personal.id}/pin`, { pinned: true }),
+    404,
+  );
+  expectStatus(await post(member, views, { ...saved, name: "my work" }), 409);
+
+  const sharedInput = {
+    ...saved,
+    name: "Weekly triage",
+    visibility: "project",
+  };
+  expectStatus(await post(member, views, sharedInput), 403);
+  const shared = expectStatus(await post(owner, views, sharedInput), 201);
+  expectStatus(
+    await patch(member, `${views}/${shared.id}`, {
+      name: "Cannot edit",
+      settings: {},
+    }),
+    403,
+  );
+  expectStatus(await remove(owner, `${otherPath}/views/${shared.id}`), 404);
+  expectStatus(await outside.request(views), 401);
+  expectStatus(await member.request(`${otherPath}/views`), 404);
+  expectStatus(
+    await patch(member, `${views}/${shared.id}/pin`, { pinned: true }),
+    200,
+  );
+  expectStatus(
+    await patch(member, `${views}/${shared.id}/pin`, { pinned: true }),
+    200,
+  );
+  assert.deepEqual(
+    (await listViews(member)).map(({ id, pinned }) => ({ id, pinned })),
+    [
+      { id: shared.id, pinned: true },
+      { id: personal.id, pinned: false },
+    ],
+  );
+  assert.equal((await listViews(owner))[0].pinned, false);
+
+  const csv = `${projectPath}/issues.csv`;
+  expectStatus(await member.request(csv), 403);
+  expectStatus(await outside.request(csv), 401);
+  expectStatus(await owner.request(`${csv}?cursor=not-applicable`), 400);
+  const reporting = expectStatus(
+    await post(owner, roles, {
+      name: "Reporting",
+      permissions: ["exportIssues", "sharedViews"],
+    }),
+    201,
+  );
+  expectStatus(await grant(reporting.id), 201);
+  expectStatus(
+    await patch(member, `${views}/${shared.id}`, {
+      name: "Triage",
+      settings: { sprint: sprint.id },
+    }),
+    200,
+  );
+  const dangerous = expectStatus(
+    await newIssue(owner, projectPath, {
+      title: '=CSV review "quoted"',
+      description: "Line one,\nline two",
+    }),
+    201,
+  );
+  const exportResponse = await fetch(`${origin}/api/v1${csv}?q=csv%20review`, {
+    headers: { cookie: member.cookie() },
+  });
+  assert.equal(exportResponse.status, 200);
+  assert.match(exportResponse.headers.get("content-type"), /^text\/csv/);
+  assert.equal(
+    exportResponse.headers.get("content-disposition"),
+    'attachment; filename="FEAT-issues.csv"',
+  );
+  const csvContent = await exportResponse.text();
+  assert.ok(
+    csvContent.includes(
+      `"${dangerous.key}","'=CSV review ""quoted""","Line one,\nline two"`,
+    ),
+    csvContent,
+  );
+  assert.ok(!csvContent.includes(otherIssue.title));
+  assert.ok(!csvContent.includes(issue.title));
+  expectStatus(await member.request(`${otherPath}/issues.csv`), 404);
+  expectStatus(await grant("viewer"), 201);
+  expectStatus(await member.request(csv), 403);
+  expectStatus(await remove(member, `${views}/${shared.id}`), 403);
+  expectStatus(await remove(member, `${views}/${personal.id}`), 200);
+  expectStatus(await remove(owner, `${views}/${shared.id}`), 200);
+  assert.deepEqual(await listViews(member), []);
 });

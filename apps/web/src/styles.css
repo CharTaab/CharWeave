@@ -692,6 +692,7 @@ a {
 }
 .view-tools {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--space-2);
@@ -699,6 +700,7 @@ a {
 }
 .filters {
   display: flex;
+  flex: 1 1 auto;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
@@ -971,6 +973,13 @@ a {
   border: 1px solid var(--cw-border);
   border-radius: var(--cw-radius-md);
   margin-block-start: var(--space-2);
+}
+.issue-group + .issue-group {
+  margin-block-start: var(--space-5);
+}
+.issue-group h2 {
+  font-size: var(--cw-text-sm);
+  overflow-wrap: anywhere;
 }
 .issue-table {
   inline-size: 100%;

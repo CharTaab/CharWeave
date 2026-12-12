@@ -25,6 +25,7 @@ import {
   issueActivityQuery,
   issueArchiveInput,
   issueCommentQuery,
+  issueExportQuery,
   issueQuery,
   loginInput,
   mfaDisableInput,
@@ -48,6 +49,7 @@ import { Accounts, requireAdmin, requireOrigin } from "./accounts.js";
 import { ApiError, parse, respond } from "./http.js";
 import { Store } from "./store.js";
 import { Work } from "./work.js";
+import { issuesCsv } from "./issue-csv.js";
 
 export function version(request: FastifyRequest, resource = "issue") {
   const header = request.headers["if-match"];
@@ -726,6 +728,30 @@ export class WorkController {
           parse(issueQuery, query),
         ),
       );
+    });
+  }
+
+  @Get("projects/:id/issues.csv")
+  async exportIssues(
+    @Req() request: FastifyRequest,
+    @Res() reply: FastifyReply,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: false }, async ({ user }) => {
+      const { key, items } = await this.work.exportIssues(
+        parse(uuid, id),
+        { user, requestId: request.id },
+        parse(issueExportQuery, query),
+      );
+      return reply
+        .type("text/csv; charset=utf-8")
+        .header(
+          "Content-Disposition",
+          `attachment; filename="${key}-issues.csv"`,
+        )
+        .header("X-Content-Type-Options", "nosniff")
+        .send(issuesCsv(items));
     });
   }
 

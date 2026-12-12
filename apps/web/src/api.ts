@@ -8,7 +8,7 @@ export class RequestError extends Error {
   }
 }
 
-export async function api<T>(
+async function request(
   path: string,
   options: {
     method?: string;
@@ -16,7 +16,7 @@ export async function api<T>(
     csrf?: string;
     headers?: Record<string, string>;
   } = {},
-): Promise<T> {
+) {
   const headers = new Headers(options.headers);
   if (options.body !== undefined)
     headers.set("Content-Type", "application/json");
@@ -35,8 +35,8 @@ export async function api<T>(
       "CharWeave is unreachable. Check your connection and try again.",
     );
   }
-  const result = await response.json().catch(() => null);
   if (!response.ok) {
+    const result = await response.json().catch(() => null);
     if (path !== "/auth/me" && result?.error?.code === "UNAUTHENTICATED") {
       window.dispatchEvent(new Event("charweave:session-revoked"));
     }
@@ -46,7 +46,25 @@ export async function api<T>(
       result?.error?.message ?? "The request could not be completed.",
     );
   }
-  return result.data as T;
+  return response;
+}
+
+export async function api<T>(
+  path: string,
+  options?: Parameters<typeof request>[1],
+): Promise<T> {
+  const response = await request(path, options);
+  return (await response.json()).data as T;
+}
+
+export async function download(path: string, filename: string) {
+  const file = await (await request(path)).blob();
+  const objectUrl = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export const errorMessage = (error: unknown) =>

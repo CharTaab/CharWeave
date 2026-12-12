@@ -36,7 +36,7 @@ function run(project, args, options) {
   assert.equal(result.status, 0, result.stderr || result.error?.message);
 }
 
-test("a cold backup restores accounts, issues, and attachments into empty Compose volumes", async (t) => {
+test("a cold backup restores accounts, issues, attachments, and saved views into empty Compose volumes", async (t) => {
   enrollTestAdmin();
   const source = process.env.CW_TEST_COMPOSE_PROJECT;
   const destination = `${source}-restore-${identifier()}`;
@@ -85,6 +85,25 @@ test("a cold backup restores accounts, issues, and attachments into empty Compos
       },
     }),
     201,
+  );
+  const viewsPath = `/projects/${project.id}/views`;
+  const view = expectStatus(
+    await owner.request(viewsPath, {
+      method: "POST",
+      body: {
+        name: "Recovery view",
+        visibility: "personal",
+        settings: { view: "list" },
+      },
+    }),
+    201,
+  );
+  expectStatus(
+    await owner.request(`${viewsPath}/${view.id}/pin`, {
+      method: "PATCH",
+      body: { pinned: true },
+    }),
+    200,
   );
 
   const live = compose(source, [...recovery, "backup"], {
@@ -160,4 +179,9 @@ test("a cold backup restores accounts, issues, and attachments into empty Compos
   );
   assert.equal(restoredFile.status, 200);
   assert.equal(await restoredFile.text(), contents);
+  const restoredViews = await fetch(`${origin}${viewsPath}`, { headers });
+  assert.equal(restoredViews.status, 200);
+  assert.deepEqual((await restoredViews.json()).data, [
+    { ...view, pinned: true },
+  ]);
 });

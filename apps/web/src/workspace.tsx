@@ -36,6 +36,7 @@ import { api, RequestError, sessionKey } from "./api";
 import { McpConnections } from "./mcp-connections";
 import { Issues } from "./issues";
 import { Automation, Sprints } from "./project-features";
+import { SavedViews } from "./saved-views";
 import { Teams } from "./teams";
 import { Login } from "./login";
 import { MfaEnrollmentForm, RecoveryCodes } from "./mfa";
@@ -72,6 +73,7 @@ function WorkspaceShell({
     | "projectMembers"
     | "sprints"
     | "automation"
+    | "savedViews"
     | "password"
     | "mfa"
   >();
@@ -508,12 +510,28 @@ function WorkspaceShell({
                 Archive
               </button>
               <button onClick={() => setDialog("sprints")}>Sprints</button>
+              <button onClick={() => setDialog("savedViews")}>
+                Saved views
+              </button>
               {hasProjectPermission(project, "automation") && (
                 <button onClick={() => setDialog("automation")}>
                   Automation
                 </button>
               )}
             </nav>
+            {dialog === "savedViews" && (
+              <SavedViews
+                key={`saved-views-${project.id}`}
+                {...{ project, session, search, close }}
+                open={(settings) =>
+                  moveTo({
+                    workspace: project.workspaceId,
+                    project: project.id,
+                    ...settings,
+                  })
+                }
+              />
+            )}
             {dialog === "sprints" && (
               <Sprints
                 project={project}

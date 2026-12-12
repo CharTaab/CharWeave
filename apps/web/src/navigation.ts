@@ -1,6 +1,15 @@
 import { createRootRoute } from "@tanstack/react-router";
-import { priorities, statusId, uuid } from "@charweave/contracts";
-import type { BoardStatus, Priority } from "@charweave/contracts";
+import {
+  issueGrouping,
+  priorities,
+  statusId,
+  uuid,
+} from "@charweave/contracts";
+import type {
+  BoardStatus,
+  Priority,
+  SavedViewSettings,
+} from "@charweave/contracts";
 
 export type Search = {
   workspace?: string;
@@ -16,6 +25,7 @@ export type Search = {
   assignee?: string;
   sprint?: string;
   sort?: "oldest";
+  groupBy?: SavedViewSettings["groupBy"];
 };
 
 const id = (value: unknown) =>
@@ -43,7 +53,7 @@ export const rootRoute = createRootRoute({
           : undefined,
       q:
         typeof search.q === "string"
-          ? search.q.slice(0, 120) || undefined
+          ? search.q.replaceAll("\0", "").slice(0, 120) || undefined
           : undefined,
       status: statusId.safeParse(search.status).success
         ? (search.status as BoardStatus)
@@ -58,6 +68,7 @@ export const rootRoute = createRootRoute({
           ? "backlog"
           : uuid.safeParse(search.sprint).data,
       sort: search.sort === "oldest" ? "oldest" : undefined,
+      groupBy: issueGrouping.safeParse(search.groupBy).data,
     };
   },
 });

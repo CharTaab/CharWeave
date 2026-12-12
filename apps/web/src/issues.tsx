@@ -19,6 +19,7 @@ import {
   CircleDot,
   CircleEllipsis,
   Equal,
+  DownloadIcon,
   Flag,
   GripVertical,
   ListFilter,
@@ -34,6 +35,7 @@ import {
 } from "./icons";
 import {
   issueTypes,
+  issueGrouping,
   hasProjectPermission,
   priorities,
   priorityLabels,
@@ -51,7 +53,7 @@ import type {
   Project,
   Session,
 } from "@charweave/contracts";
-import { api, RequestError } from "./api";
+import { api, download, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
 import { IssueActivityLog, IssueLifecycleActions } from "./issue-lifecycle";
 import {
@@ -95,6 +97,35 @@ const statusCategory = (
 ): StatusCategory =>
   columns.find((column) => column.id === value)?.category ??
   (value in statusLabels ? (value as StatusCategory) : "todo");
+
+function groupIssues(
+  items: Issue[],
+  groupBy: Search["groupBy"],
+  columns: BoardColumn[],
+) {
+  if (!groupBy) return [{ key: "", label: "", items }];
+  const groups = new Map<
+    string,
+    { key: string; label: string; items: Issue[] }
+  >();
+  for (const item of items) {
+    const key =
+      groupBy === "assignee" ? (item.assignee?.id ?? "") : item[groupBy];
+    let group = groups.get(key);
+    if (!group) {
+      const label =
+        groupBy === "status"
+          ? statusName(item.status, columns)
+          : groupBy === "priority"
+            ? priorityLabels[item.priority]
+            : (item.assignee?.displayName ?? "Unassigned");
+      group = { key, label, items: [] };
+      groups.set(key, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
 const printDate = (date: string) =>
   new Intl.DateTimeFormat(undefined, {
     month: "short",
@@ -683,6 +714,7 @@ export function Issues({
   const columns = columnsQuery.data ?? [];
   const archiveView = search.view === "archive";
   const calendarView = search.view === "calendar";
+  const listView = search.view === "list" || archiveView;
   const calendarMonth = search.month ?? currentCalendarMonth();
   const filters = useMemo(() => {
     const { start, end } = calendarDates(calendarMonth);
@@ -710,18 +742,24 @@ export function Issues({
   ]);
   const issuePrefix = ["issues", session.user.id, project.id] as const;
   const queryKey = [...issuePrefix, filters];
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) params.set(name, value);
+  }
+  const exportIssues = useMutation({
+    mutationFn: () =>
+      download(
+        `/projects/${project.id}/issues.csv?${params}`,
+        `${project.key}-issues.csv`,
+      ),
+  });
   const query = useInfiniteQuery({
     queryKey,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams();
-      for (const [name, value] of Object.entries({
-        ...filters,
-        cursor: pageParam,
-      })) {
-        if (value) params.set(name, value);
-      }
-      return api<Page<Issue>>(`/projects/${project.id}/issues?${params}`);
+      const pageParams = new URLSearchParams(params);
+      if (pageParam) pageParams.set("cursor", pageParam);
+      return api<Page<Issue>>(`/projects/${project.id}/issues?${pageParams}`);
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
@@ -888,6 +926,24 @@ export function Issues({
             </button>
           )}
         </div>
+        {listView && (
+          <label className="filter-control">
+            <select
+              aria-label="Group by"
+              value={search.groupBy ?? ""}
+              onChange={(event) =>
+                update({
+                  groupBy: issueGrouping.safeParse(event.target.value).data,
+                })
+              }
+            >
+              <option value="">No grouping</option>
+              <option value="status">Group by status</option>
+              <option value="priority">Group by priority</option>
+              <option value="assignee">Group by assignee</option>
+            </select>
+          </label>
+        )}
         <label className="filter-control sort-control">
           <span className="sr-only">Sort by</span>
           <select
@@ -902,6 +958,16 @@ export function Issues({
             <option value="oldest">Oldest first</option>
           </select>
         </label>
+        {hasProjectPermission(project, "exportIssues") && (
+          <button
+            className="button secondary"
+            onClick={() => exportIssues.mutate()}
+            disabled={exportIssues.isPending}
+          >
+            <DownloadIcon size={16} aria-hidden="true" />
+            {exportIssues.isPending ? "Exporting…" : "Export CSV"}
+          </button>
+        )}
         {project.role === "admin" && (
           <button
             className="button secondary"
@@ -912,6 +978,7 @@ export function Issues({
         )}
       </div>
       <div className="content-area">
+        <ErrorNote error={exportIssues.error} />
         {!search.issue && <ErrorNote error={move.error} />}
         {columnsQuery.isPending ? (
           <p role="status" className="loading">
@@ -966,54 +1033,70 @@ export function Issues({
               </button>
             )}
           </Empty>
-        ) : search.view === "list" || archiveView ? (
-          <DataTable
-            label="Issues"
-            columns={["Issue", "Status", "Priority", "Assignee", "Due date"]}
-          >
-            {items.map((item) => {
-              const Icon = typeIcons[item.type];
-              return (
-                <tr role="row" key={item.id}>
-                  <DataCell>
-                    <button
-                      type="button"
-                      className="table-issue"
-                      onClick={() => {
-                        move.reset();
-                        update({ issue: item.id });
-                      }}
-                    >
-                      <span className="issue-key">
-                        <Icon aria-label={typeLabels[item.type]} size={16} />
-                        <bdi>{item.key}</bdi>
-                      </span>
-                      <span>{item.title}</span>
-                    </button>
-                  </DataCell>
-                  <DataCell label="Status">
-                    <StatusPill value={item.status} columns={columns} />
-                  </DataCell>
-                  <DataCell label="Priority">
-                    <PriorityLabel value={item.priority} />
-                  </DataCell>
-                  <DataCell label="Assignee">
-                    {item.assignee?.displayName ?? "Unassigned"}
-                  </DataCell>
-                  <DataCell label="Due date">
-                    {item.dueDate ? (
-                      <DueDate
-                        date={item.dueDate}
-                        done={statusCategory(item.status, columns) === "done"}
-                      />
-                    ) : (
-                      "—"
-                    )}
-                  </DataCell>
-                </tr>
-              );
-            })}
-          </DataTable>
+        ) : listView ? (
+          groupIssues(items, search.groupBy, columns).map((group) => (
+            <div className="issue-group" key={group.key}>
+              {group.label && <h2>{group.label}</h2>}
+              <DataTable
+                label={group.label ? `Issues in ${group.label}` : "Issues"}
+                columns={[
+                  "Issue",
+                  "Status",
+                  "Priority",
+                  "Assignee",
+                  "Due date",
+                ]}
+              >
+                {group.items.map((item) => {
+                  const Icon = typeIcons[item.type];
+                  return (
+                    <tr role="row" key={item.id}>
+                      <DataCell>
+                        <button
+                          type="button"
+                          className="table-issue"
+                          onClick={() => {
+                            move.reset();
+                            update({ issue: item.id });
+                          }}
+                        >
+                          <span className="issue-key">
+                            <Icon
+                              aria-label={typeLabels[item.type]}
+                              size={16}
+                            />
+                            <bdi>{item.key}</bdi>
+                          </span>
+                          <span>{item.title}</span>
+                        </button>
+                      </DataCell>
+                      <DataCell label="Status">
+                        <StatusPill value={item.status} columns={columns} />
+                      </DataCell>
+                      <DataCell label="Priority">
+                        <PriorityLabel value={item.priority} />
+                      </DataCell>
+                      <DataCell label="Assignee">
+                        {item.assignee?.displayName ?? "Unassigned"}
+                      </DataCell>
+                      <DataCell label="Due date">
+                        {item.dueDate ? (
+                          <DueDate
+                            date={item.dueDate}
+                            done={
+                              statusCategory(item.status, columns) === "done"
+                            }
+                          />
+                        ) : (
+                          "—"
+                        )}
+                      </DataCell>
+                    </tr>
+                  );
+                })}
+              </DataTable>
+            </div>
+          ))
         ) : (
           <div className="board-view">
             <nav className="board-jump" aria-label="Jump to column">

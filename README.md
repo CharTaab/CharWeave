@@ -62,6 +62,10 @@ Use **Automation** to create a rule that changes priority or status when an issu
 
 Use **Calendar** to see issues by due date and open them from the month view. On a narrow screen, the calendar groups issues in an agenda by date. Change a due date from the issue editor.
 
+Use **Saved views → Save current view** to reopen a board, list, calendar, or archive with its filters and sort. The list and archive can also be grouped by status, priority, or assignee. Everyone with project access can save personal views. Project administrators and custom roles with **Manage shared project views** can also save and edit views for the whole project. Pin any visible view to put it at the top of your list. A saved **Assigned to me** filter follows the person opening it.
+
+Use **Export CSV** to download up to 1,000 issues that match the current view and filters, including issues beyond the first page. Project administrators and custom roles with **Export project issues to CSV** can export. Use narrower filters if the export reaches the limit.
+
 Open an issue to see **Issue activity**, or use **Duplicate issue** to create a new issue with the same core fields. If your role can change checklists, the copy includes checklist items with their completion cleared. The copy starts with its own key, in To do, without an assignee, sprint, subtasks, attachments, or comments. Issue creation rules can update its status or priority.
 
 Use **Archive issue** to take an issue out of the board, list, and calendar. The archived issue stays available in **Archive**, where editors can restore it. Archive subtasks before their parent, and remove an issue from any open sprint before archiving it.

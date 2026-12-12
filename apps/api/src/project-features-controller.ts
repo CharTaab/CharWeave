@@ -18,6 +18,9 @@ import {
   checklistItemInput,
   checklistItemUpdate,
   customRoleInput,
+  savedViewInput,
+  savedViewPinInput,
+  savedViewUpdate,
   sprintAssignmentInput,
   sprintInput,
   sprintTransitionInput,
@@ -45,6 +48,72 @@ export class ProjectFeaturesController {
   ) {
     return this.accounts.runAs(request, { write }, async ({ user }) =>
       respond(request, await action(user)),
+    );
+  }
+
+  @Get("projects/:id/views")
+  views(@Req() r: FastifyRequest, @Param("id") id: string) {
+    return this.run(r, false, (user) =>
+      this.features.views(parse(uuid, id), user),
+    );
+  }
+
+  @Post("projects/:id/views")
+  createView(
+    @Req() r: FastifyRequest,
+    @Param("id") id: string,
+    @Body() input: unknown,
+  ) {
+    return this.run(r, true, (user) => {
+      const { visibility, ...view } = parse(savedViewInput, input);
+      return this.features.saveView(parse(uuid, id), user, view, {
+        visibility,
+      });
+    });
+  }
+
+  @Patch("projects/:id/views/:view")
+  updateView(
+    @Req() r: FastifyRequest,
+    @Param("id") id: string,
+    @Param("view") view: string,
+    @Body() input: unknown,
+  ) {
+    return this.run(r, true, (user) =>
+      this.features.saveView(
+        parse(uuid, id),
+        user,
+        parse(savedViewUpdate, input),
+        { id: parse(uuid, view) },
+      ),
+    );
+  }
+
+  @Patch("projects/:id/views/:view/pin")
+  pinView(
+    @Req() r: FastifyRequest,
+    @Param("id") id: string,
+    @Param("view") view: string,
+    @Body() input: unknown,
+  ) {
+    return this.run(r, true, (user) =>
+      this.features.pinView(
+        parse(uuid, id),
+        parse(uuid, view),
+        user,
+        parse(savedViewPinInput, input).pinned,
+      ),
+    );
+  }
+
+  @Delete("projects/:id/views/:view")
+  removeView(
+    @Req() r: FastifyRequest,
+    @Param("id") id: string,
+    @Param("view") view: string,
+  ) {
+    return this.run(r, true, (user) =>
+      this.features.removeView(parse(uuid, id), parse(uuid, view), user),
     );
   }
 

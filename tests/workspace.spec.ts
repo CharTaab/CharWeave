@@ -352,6 +352,58 @@ test("signed-in users create and move issues across board and list views", async
     calendar.getByRole("button", { name: new RegExp(`${key}-3`) }),
   ).toBeVisible();
 
+  const savedViewsButton = page.getByRole("button", { name: "Saved views" });
+  await savedViewsButton.click();
+  const savedViews = page.getByRole("dialog", { name: "Saved views" });
+  await savedViews.getByRole("button", { name: "Save current view" }).click();
+  await savedViews.getByLabel("View name").fill("Upcoming delivery");
+  await savedViews
+    .getByRole("button", { name: "Save view", exact: true })
+    .click();
+  await savedViews
+    .getByRole("button", { name: "Pin Upcoming delivery" })
+    .click();
+  await expect(
+    savedViews.getByRole("button", { name: "Unpin Upcoming delivery" }),
+  ).toBeFocused();
+  await savedViews
+    .getByRole("button", { name: "Unpin Upcoming delivery" })
+    .press("Escape");
+  await expect(savedViews).toBeHidden();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await savedViewsButton.click();
+  await savedViews
+    .getByRole("button", { name: "Open Upcoming delivery" })
+    .click();
+  await expect(calendar).toBeVisible();
+  const issueDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  expect((await issueDownload).suggestedFilename()).toBe(`${key}-issues.csv`);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const grouping = page.getByLabel("Group by", { exact: true });
+  await grouping.selectOption("assignee");
+  await expect(
+    page.getByRole("table", { name: "Issues in Unassigned" }),
+  ).toBeVisible();
+  await savedViewsButton.click();
+  await savedViews
+    .getByRole("button", { name: "Edit Upcoming delivery" })
+    .click();
+  await savedViews.getByLabel("View name").fill("Triage");
+  await savedViews.getByLabel("Use current view and filters").check();
+  await savedViews.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    savedViews.getByRole("button", { name: "Open Triage" }),
+  ).toBeVisible();
+  await savedViews.getByRole("button", { name: "Close dialog" }).click();
+  await grouping.selectOption("");
+  await savedViewsButton.click();
+  await savedViews.getByRole("button", { name: "Open Triage" }).click();
+  await expect(grouping).toHaveValue("assignee");
+  await expect(
+    page.getByRole("table", { name: "Issues in Unassigned" }),
+  ).toBeVisible();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(

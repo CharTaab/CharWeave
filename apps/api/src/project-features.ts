@@ -13,6 +13,8 @@ import type {
   CustomRoleInput,
   Project,
   ProjectPermission,
+  SavedView,
+  SavedViewInput,
   Sprint,
   SprintHistory,
   SprintInput,
@@ -20,12 +22,34 @@ import type {
 } from "@charweave/contracts";
 import { audit } from "./accounts.js";
 import { ApiError, conflict, forbidden, notFound } from "./http.js";
-import { Work } from "./work.js";
+import { requireBoardColumn, Work } from "./work.js";
 
 const sprintFields = sql`id, name, goal, start_date::text AS "startDate", end_date::text AS "endDate",
   state, started_at AS "startedAt", closed_at AS "closedAt", close_reason AS "closeReason"`;
 const fileFields = sql`id, name, size, uploader_id AS "uploaderId", created_at AS "createdAt"`;
 const ruleFields = sql`id, enabled, owner_id AS "ownerId", definition`;
+
+function visibleViews(project: Project, user: User) {
+  const canShare = hasProjectPermission(project, "sharedViews");
+  return sql`SELECT v.id, v.name, v.visibility, v.settings, pin.view_id IS NOT NULL AS pinned,
+    CASE WHEN v.visibility = 'personal' THEN v.owner_id = ${user.id} ELSE ${canShare} END AS editable
+    FROM saved_views v LEFT JOIN saved_view_pins pin ON pin.view_id = v.id AND pin.user_id = ${user.id}
+    WHERE v.project_id = ${project.id} AND (v.visibility = 'project' OR v.owner_id = ${user.id})`;
+}
+
+async function findView(
+  db: Executor,
+  project: Project,
+  user: User,
+  viewId: string,
+) {
+  const view = await one<SavedView>(
+    db,
+    sql`${visibleViews(project, user)} AND v.id = ${viewId}`,
+  );
+  if (!view) throw notFound();
+  return view;
+}
 
 function requirePermission(project: Project, permission: ProjectPermission) {
   if (!hasProjectPermission(project, permission)) throw forbidden();
@@ -76,6 +100,89 @@ function decodeAttachment(name: string, content: string) {
 @Injectable()
 export class ProjectFeatures {
   constructor(private readonly work: Work) {}
+
+  views(projectId: string, user: User) {
+    return this.work.withProject(projectId, user, false, (db, project) =>
+      rows<SavedView>(
+        db,
+        sql`${visibleViews(project, user)} ORDER BY pinned DESC, lower(v.name), v.id`,
+      ),
+    );
+  }
+
+  saveView(
+    projectId: string,
+    user: User,
+    input: Pick<SavedViewInput, "name" | "settings">,
+    target: { visibility: SavedViewInput["visibility"] } | { id: string },
+  ) {
+    return this.work.withProject(projectId, user, true, async (db, project) => {
+      const current =
+        "id" in target
+          ? await findView(db, project, user, target.id)
+          : undefined;
+      const visibility =
+        "visibility" in target ? target.visibility : current!.visibility;
+      if (current && !current.editable) throw forbidden();
+      if (visibility === "project") requirePermission(project, "sharedViews");
+      const { name, settings } = input;
+      if (settings.status)
+        await requireBoardColumn(db, projectId, settings.status);
+      if (settings.sprint && settings.sprint !== "backlog")
+        await findSprint(db, projectId, settings.sprint);
+      const namespace = sql`project_id = ${projectId} AND visibility = ${visibility}
+        AND (${visibility} = 'project' OR owner_id = ${user.id})`;
+      if (
+        await one(
+          db,
+          sql`SELECT id FROM saved_views WHERE ${namespace}
+        AND lower(name) = lower(${name}) AND id IS DISTINCT FROM ${current?.id ?? null}::uuid`,
+        )
+      )
+        throw conflict("That view name is already in use for this visibility.");
+      if (
+        !current &&
+        (await one(
+          db,
+          sql`SELECT id FROM saved_views WHERE ${namespace} OFFSET 49 LIMIT 1`,
+        ))
+      )
+        throw conflict("You can save up to 50 views for this visibility.");
+      const settingsJson = JSON.stringify(settings);
+      const saved = await one<{ id: string }>(
+        db,
+        current
+          ? sql`UPDATE saved_views SET name = ${name}, settings = ${settingsJson}::jsonb
+                WHERE id = ${current.id} RETURNING id`
+          : sql`INSERT INTO saved_views (project_id, owner_id, name, visibility, settings)
+                VALUES (${projectId}, ${user.id}, ${name}, ${visibility}, ${settingsJson}::jsonb) RETURNING id`,
+      );
+      if (!saved) throw notFound();
+      return findView(db, project, user, saved.id);
+    });
+  }
+
+  pinView(projectId: string, viewId: string, user: User, pinned: boolean) {
+    return this.work.withProject(projectId, user, true, async (db, project) => {
+      await findView(db, project, user, viewId);
+      await db.execute(
+        pinned
+          ? sql`INSERT INTO saved_view_pins (view_id, user_id)
+              VALUES (${viewId}, ${user.id}) ON CONFLICT DO NOTHING`
+          : sql`DELETE FROM saved_view_pins WHERE view_id = ${viewId} AND user_id = ${user.id}`,
+      );
+      return null;
+    });
+  }
+
+  removeView(projectId: string, viewId: string, user: User) {
+    return this.work.withProject(projectId, user, true, async (db, project) => {
+      if (!(await findView(db, project, user, viewId)).editable)
+        throw forbidden();
+      await db.execute(sql`DELETE FROM saved_views WHERE id = ${viewId}`);
+      return null;
+    });
+  }
 
   roles(projectId: string, user: User) {
     return this.work.withProject(projectId, user, false, (db, project) => {

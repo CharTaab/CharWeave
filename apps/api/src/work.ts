@@ -51,6 +51,32 @@ const issueColumns = sql`i.id, i.project_id AS "projectId", p.key || '-' || i.nu
   i.version, i.created_at AS "createdAt", i.updated_at AS "updatedAt"`;
 const issueSource = sql`FROM issues i JOIN projects p ON p.id = i.project_id
   JOIN users u ON u.id = i.reporter_id LEFT JOIN users a ON a.id = i.assignee_id`;
+function issueConditions(id: string, query: Omit<IssueQuery, "cursor">) {
+  return [
+    sql`i.project_id = ${id}`,
+    query.archived === "only"
+      ? sql`i.archived_at IS NOT NULL`
+      : sql`i.archived_at IS NULL`,
+    query.dueFrom ? sql`i.due_date >= ${query.dueFrom}::date` : sql`true`,
+    query.dueTo ? sql`i.due_date <= ${query.dueTo}::date` : sql`true`,
+    query.status ? sql`i.status = ${query.status}` : sql`true`,
+    query.priority ? sql`i.priority = ${query.priority}` : sql`true`,
+    query.sprint === "backlog"
+      ? sql`i.sprint_id IS NULL`
+      : query.sprint
+        ? sql`i.sprint_id = ${query.sprint}`
+        : sql`true`,
+    query.assignee === "unassigned"
+      ? sql`i.assignee_id IS NULL`
+      : query.assignee
+        ? sql`i.assignee_id = ${query.assignee}`
+        : sql`true`,
+    query.q
+      ? sql`(strpos(lower(i.title), lower(${query.q})) > 0 OR
+          strpos(lower(p.key || '-' || i.number), lower(${query.q})) > 0)`
+      : sql`true`,
+  ];
+}
 const commentColumns = sql`c.id::text, u.display_name AS author, c.body, c.created_at AS "createdAt"`;
 const assignableMembers = sql`FROM project_members m JOIN users u ON u.id = m.user_id
   WHERE u.state = 'active' AND (m.role IN ('admin', 'contributor') OR EXISTS (
@@ -122,7 +148,7 @@ async function requireAssignee(
     );
 }
 
-async function requireBoardColumn(
+export async function requireBoardColumn(
   db: Executor,
   projectId: string,
   status: BoardStatus,
@@ -664,32 +690,11 @@ export class Work {
       }
       const ascending = query.sort === "oldest";
       const conditions = [
-        sql`i.project_id = ${id}`,
-        query.archived === "only"
-          ? sql`i.archived_at IS NOT NULL`
-          : sql`i.archived_at IS NULL`,
-        query.dueFrom ? sql`i.due_date >= ${query.dueFrom}::date` : sql`true`,
-        query.dueTo ? sql`i.due_date <= ${query.dueTo}::date` : sql`true`,
+        ...issueConditions(id, filters),
         cursor
           ? ascending
             ? sql`i.number > ${boundary}`
             : sql`i.number < ${boundary}`
-          : sql`true`,
-        query.status ? sql`i.status = ${query.status}` : sql`true`,
-        query.priority ? sql`i.priority = ${query.priority}` : sql`true`,
-        query.sprint === "backlog"
-          ? sql`i.sprint_id IS NULL`
-          : query.sprint
-            ? sql`i.sprint_id = ${query.sprint}`
-            : sql`true`,
-        query.assignee === "unassigned"
-          ? sql`i.assignee_id IS NULL`
-          : query.assignee
-            ? sql`i.assignee_id = ${query.assignee}`
-            : sql`true`,
-        query.q
-          ? sql`(strpos(lower(i.title), lower(${query.q})) > 0 OR
-          strpos(lower(p.key || '-' || i.number), lower(${query.q})) > 0)`
           : sql`true`,
       ];
       const items = await rows<Issue>(
@@ -705,6 +710,33 @@ export class Work {
             )
           : null;
       return { items: items.slice(0, pageSize), nextCursor };
+    });
+  }
+
+  exportIssues(
+    id: string,
+    { user, requestId }: Scope,
+    filters: Omit<IssueQuery, "cursor">,
+  ) {
+    return this.withProject(id, user, false, async (db, project) => {
+      if (!hasProjectPermission(project, "exportIssues")) throw forbidden();
+      if (filters.status) await requireBoardColumn(db, id, filters.status);
+      const limit = 1000;
+      const items = await rows<Issue & { statusName: string }>(
+        db,
+        sql`SELECT ${issueColumns}, c.name AS "statusName" ${issueSource}
+        JOIN board_columns c ON c.project_id = i.project_id AND c.id = i.status
+        WHERE ${sql.join(issueConditions(id, filters), sql` AND `)}
+        ORDER BY i.number ${filters.sort === "oldest" ? sql`ASC` : sql`DESC`} LIMIT ${limit + 1}`,
+      );
+      if (items.length > limit)
+        throw new ApiError(
+          "EXPORT_LIMIT",
+          "Narrow your filters to export up to 1,000 issues.",
+          400,
+        );
+      await audit(db, "project.issues_export", id, user.id, requestId);
+      return { key: project.key, items };
     });
   }
 
