@@ -15,11 +15,12 @@ const desktop = { width: 1280, height: 900 };
 const mobile = { width: 320, height: 700 };
 const designOutput = process.env.CW_DESIGN_SCREENSHOTS;
 
-async function audit(page: Page, name: string) {
-  for (const mode of [
-    { viewport: desktop, colorScheme: "light" as const },
-    { viewport: mobile, colorScheme: "dark" as const },
-  ]) {
+async function audit(page: Page, name: string, viewports = [desktop, mobile]) {
+  const modes = viewports.flatMap((viewport) => [
+    { viewport, colorScheme: "light" as const },
+    { viewport, colorScheme: "dark" as const },
+  ]);
+  for (const mode of modes) {
     await page.setViewportSize(mode.viewport);
     await page.emulateMedia({ colorScheme: mode.colorScheme });
     const layout = await page.evaluate(async () => {
@@ -37,6 +38,21 @@ async function audit(page: Page, name: string) {
         wideScrollAreas: [
           ...document.querySelectorAll<HTMLElement>(".table-wrap"),
         ].filter((el) => el.scrollWidth > el.clientWidth).length,
+        overflowingCalendarDays: [
+          ...document.querySelectorAll<HTMLElement>(".calendar-day"),
+        ].filter((el) => el.scrollWidth > el.clientWidth).length,
+        clippedMenus: [
+          ...document.querySelectorAll(
+            ".profile[open] .profile-menu, .status-menu[open] .status-options",
+          ),
+        ].filter((el) => {
+          const menu = el.getBoundingClientRect();
+          const bounds = dialog?.getBoundingClientRect();
+          return (
+            menu.left < (bounds?.left ?? 0) ||
+            menu.right > (bounds?.right ?? root.clientWidth)
+          );
+        }).length,
       };
     });
     const label = `${name} · ${mode.colorScheme} ${mode.viewport.width}px`;
@@ -50,6 +66,8 @@ async function audit(page: Page, name: string) {
         mode.colorScheme === "dark" ? "rgb(18, 19, 22)" : "rgb(255, 255, 255)",
       );
     expect.soft(layout.font, label).toContain("Vazirmatn");
+    expect.soft(layout.overflowingCalendarDays, label).toBe(0);
+    expect.soft(layout.clippedMenus, label).toBe(0);
     if (mode.viewport.width === mobile.width) {
       expect.soft(layout.wideScrollAreas, label).toBe(0);
       if (name === "new-issue") {
@@ -66,27 +84,32 @@ async function audit(page: Page, name: string) {
       }
     }
 
-    const result = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-      .analyze();
-    expect
-      .soft(
-        result.violations.map(({ id, nodes }) => ({
-          id,
-          targets: nodes.map(({ target }) => target),
-        })),
-        label,
-      )
-      .toEqual([]);
+    if (mode.colorScheme === (mode.viewport === mobile ? "dark" : "light")) {
+      const result = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect
+        .soft(
+          result.violations.map(({ id, nodes }) => ({
+            id,
+            targets: nodes.map(({ target }) => target),
+          })),
+          label,
+        )
+        .toEqual([]);
+    }
 
     if (designOutput) {
       await mkdir(designOutput, { recursive: true });
       await page.screenshot({
-        path: join(designOutput, `${name}-${mode.colorScheme}.png`),
+        path: join(
+          designOutput,
+          `${name}-${mode.viewport.width}-${mode.colorScheme}.png`,
+        ),
       });
     }
   }
-  await page.setViewportSize(desktop);
+  await page.setViewportSize(viewports[0]);
   await page.emulateMedia({ colorScheme: "light" });
 }
 
@@ -96,9 +119,8 @@ async function logIn(page: Page, username: string, password: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-test("implemented screens use the bundled theme and fit desktop and mobile", async ({
+test("workspace and project screens fit desktop and mobile", async ({
   page,
-  browser,
 }) => {
   test.setTimeout(180000);
   await page.goto("/");
@@ -119,12 +141,8 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   const id = identifier();
   const workspace = `Operations and Customer Delivery ${id}`;
   const project = `Infrastructure improvements ${id}`;
-  const issue =
-    "Document workspace recovery and validate the deployment workflow";
-  const username = `design-reader-${id}`;
-  const name = `Alexandra Montgomery ${id}`;
-  const temporary = testPassword();
-  const permanent = testPassword();
+  const issue = `Validate recovery for ${"W".repeat(90)}`;
+  const longStatus = `Ready for verification ${"W".repeat(24)}`;
   const close = () =>
     page.getByRole("button", { name: "Close dialog" }).click();
   const dialog = () => page.getByRole("dialog");
@@ -149,6 +167,14 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
     .fill("Coordinate the work required to ship the next release.");
   await dialog().getByRole("button", { name: "Create project" }).click();
   await expect(page.getByRole("heading", { name: project })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: project })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Skip to main content" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
   await page.getByRole("button", { name: "New issue", exact: true }).click();
   await expect(dialog().getByLabel("Title", { exact: true })).toBeFocused();
   await audit(page, "new-issue");
@@ -157,6 +183,9 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
     .getByLabel("Description")
     .fill("Confirm the deployment works on the supported hosts.");
   await dialog().getByLabel("Priority", { exact: true }).selectOption("high");
+  const now = new Date();
+  const dueDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-12`;
+  await dialog().getByLabel("Due date", { exact: true }).fill(dueDate);
   await dialog().getByRole("button", { name: "Create issue" }).click();
   await expect(dialog().getByRole("heading", { name: issue })).toBeVisible();
   await audit(page, "issue-details");
@@ -167,6 +196,29 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await audit(page, "board");
   await page.getByRole("button", { name: "Add column", exact: true }).click();
   await audit(page, "add-column");
+  await dialog().getByLabel("Column name").fill(longStatus);
+  await dialog()
+    .getByRole("button", { name: "Add column", exact: true })
+    .click();
+  await expect(
+    page.getByRole("region", { name: longStatus, exact: true }),
+  ).toBeVisible();
+  await audit(page, "board-long-text");
+  await page.getByRole("button", { name: issue, exact: true }).click();
+  await dialog().getByLabel("Issue status", { exact: true }).click();
+  await expect(
+    dialog().getByRole("button", { name: longStatus, exact: true }),
+  ).toBeVisible();
+  await audit(page, "issue-status-menu");
+  await dialog()
+    .getByRole("button", { name: longStatus, exact: true })
+    .press("Escape");
+  await expect(
+    dialog().getByLabel("Issue status", { exact: true }),
+  ).toBeFocused();
+  await expect(
+    dialog().getByRole("button", { name: longStatus, exact: true }),
+  ).toBeHidden();
   await close();
   await page.getByRole("button", { name: "Rename To do column" }).click();
   await audit(page, "rename-column");
@@ -178,6 +230,7 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
     page.getByRole("button", { name: "Close navigation" }),
   ).toBeFocused();
   await expect(page.locator("main")).toHaveAttribute("inert", "");
+  await audit(page, "mobile-navigation", [mobile]);
   await page.keyboard.press("Tab");
   expect(
     await page.evaluate(() =>
@@ -190,7 +243,53 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
 
   await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add column", exact: true }),
+  ).toHaveCount(0);
   await audit(page, "list");
+  await page.getByRole("button", { name: "Saved views" }).click();
+  await dialog().getByRole("button", { name: "Save current view" }).click();
+  await audit(page, "saved-view-form");
+  await dialog()
+    .getByLabel("View name")
+    .fill(`Triage ${"W".repeat(84)}`);
+  await dialog()
+    .getByRole("button", { name: "Save view", exact: true })
+    .click();
+  await expect(
+    dialog().getByRole("button", { name: /^Open Triage/ }),
+  ).toBeVisible();
+  await audit(page, "saved-views");
+  await close();
+  await page
+    .getByRole("button", { name: "Select issues", exact: true })
+    .click();
+  await page
+    .getByRole("checkbox", { name: `Select D${id.toUpperCase()}-1` })
+    .check();
+  await page.getByRole("button", { name: "Review selection (1/50)" }).click();
+  await dialog()
+    .getByLabel("New status", { exact: true })
+    .selectOption({ label: longStatus });
+  await audit(page, "bulk-edit");
+  await dialog().getByRole("button", { name: "Preview update" }).click();
+  await expect(
+    dialog().getByRole("heading", { name: `Set status to ${longStatus}` }),
+  ).toBeVisible();
+  await audit(page, "bulk-preview");
+  await dialog().getByRole("button", { name: "Back", exact: true }).click();
+  await expect(
+    dialog()
+      .getByLabel("New status", { exact: true })
+      .locator("option:checked"),
+  ).toHaveText(longStatus);
+  await dialog().getByRole("button", { name: "Preview update" }).click();
+  await dialog().getByRole("button", { name: "Confirm update" }).click();
+  await expect(
+    dialog().getByRole("button", { name: "Done", exact: true }),
+  ).toBeVisible();
+  await audit(page, "bulk-result");
+  await dialog().getByRole("button", { name: "Done", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Search issues" })
     .fill("no matching issue");
@@ -204,6 +303,11 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await expect(
     page.getByRole("region", { name: "Due-date calendar" }),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Due-date calendar" })
+      .getByRole("button", { name: new RegExp(`D${id.toUpperCase()}-1`) }),
+  ).toBeVisible();
   await audit(page, "issue-calendar");
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(
@@ -211,6 +315,23 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   ).toBeVisible();
   await audit(page, "issue-archive");
   await page.getByRole("button", { name: "List", exact: true }).click();
+
+  await page.getByRole("button", { name: "Sprints", exact: true }).click();
+  await expect(
+    dialog().getByRole("button", { name: "New sprint" }),
+  ).toBeVisible();
+  await audit(page, "sprints");
+  await dialog().getByRole("button", { name: "New sprint" }).click();
+  await audit(page, "new-sprint");
+  await close();
+  await page.getByRole("button", { name: "Automation", exact: true }).click();
+  await expect(
+    dialog().getByRole("button", { name: "New rule", exact: true }),
+  ).toBeVisible();
+  await audit(page, "automation");
+  await dialog().getByRole("button", { name: "New rule", exact: true }).click();
+  await audit(page, "new-automation-rule");
+  await close();
 
   await page.getByRole("button", { name: "Workspace members" }).click();
   await expect(
@@ -220,6 +341,8 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await close();
   await page.getByRole("button", { name: "Access", exact: true }).click();
   await audit(page, "project-access");
+  await dialog().getByRole("button", { name: "New role", exact: true }).click();
+  await audit(page, "custom-role");
   await close();
   await page.getByRole("button", { name: "Teams", exact: true }).click();
   await audit(page, "teams");
@@ -231,9 +354,30 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await close();
   await profile();
   await audit(page, "profile-menu");
+  await page.getByRole("button", { name: "Change password" }).press("Escape");
+  await expect(page.getByLabel("Account menu")).toBeFocused();
+  await profile();
   await page.getByRole("button", { name: "Change password" }).click();
   await audit(page, "change-password");
   await close();
+});
+
+test("account administration and sign-in screens fit desktop and mobile", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120000);
+  enrollTestAdmin();
+  await page.goto("/");
+  await logIn(page, admin.username, admin.password);
+  const id = identifier();
+  const username = `design-reader-${id}`;
+  const name = `Alexandra Montgomery ${"W".repeat(45)} ${id}`;
+  const temporary = testPassword();
+  const permanent = testPassword();
+  const dialog = () => page.getByRole("dialog");
+  const close = () =>
+    dialog().getByRole("button", { name: "Close dialog" }).click();
   await page.getByRole("button", { name: "Administration" }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await audit(page, "accounts");
@@ -269,10 +413,12 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await expect(page.getByRole("table")).toBeVisible();
   await audit(page, "audit-log");
 
+  const signInUrl = new URL("/", page.url()).href;
+  await page.close();
   const memberContext = await browser.newContext({ viewport: desktop });
   const member = await memberContext.newPage();
   try {
-    await member.goto(new URL("/", page.url()).href);
+    await member.goto(signInUrl);
     await logIn(member, username, temporary);
     await expect(
       member.getByRole("heading", { name: "Change your password" }),
@@ -290,6 +436,7 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
     ).toBeVisible();
     await audit(member, "workspaces-empty");
     await member.locator("summary[aria-label='Account menu']").click();
+    await audit(member, "profile-long-name");
     await member
       .getByRole("button", { name: "Set up two-factor authentication" })
       .click();

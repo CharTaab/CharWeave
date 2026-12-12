@@ -116,7 +116,8 @@ export function IssueCalendar({
                   className="table-issue"
                   onClick={() => onOpen(item.id)}
                 >
-                  {item.key} · {item.title}
+                  <bdi>{item.key}</bdi>
+                  <span>{item.title}</span>
                 </button>
               ))}
             </div>

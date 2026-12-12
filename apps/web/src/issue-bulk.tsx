@@ -15,7 +15,7 @@ import type {
   Session,
 } from "@charweave/contracts";
 import { api } from "./api";
-import { AsyncForm, Dialog, ErrorNote, Field, field } from "./ui";
+import { AsyncForm, Dialog, ErrorNote, Field } from "./ui";
 
 type Props = {
   project: Project;
@@ -43,6 +43,7 @@ export function BulkIssueDialog({
   onComplete,
 }: Props) {
   const [action, setAction] = useState(archived ? "archive" : "status");
+  const [value, setValue] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const path = `/projects/${project.id}/issues/bulk`;
   const assignees = useQuery({
@@ -169,16 +170,16 @@ export function BulkIssueDialog({
       ) : (
         <AsyncForm
           submitLabel="Preview update"
-          onSubmit={async (form) => {
-            const value =
+          onSubmit={async () => {
+            const target =
               action === "archive"
                 ? !archived
-                : action === "assignee" && field(form, "value") === "unassigned"
+                : action === "assignee" && value === "unassigned"
                   ? null
-                  : field(form, "value");
+                  : value;
             const parsed = issueBulkInput.safeParse({
               items: issues.map(({ id, version }) => ({ id, version })),
-              action: { type: action, value },
+              action: { type: action, value: target },
             });
             if (!parsed.success)
               throw new Error("Choose a value for this update.");
@@ -197,7 +198,10 @@ export function BulkIssueDialog({
           <Field label="Action">
             <select
               value={action}
-              onChange={(event) => setAction(event.target.value)}
+              onChange={(event) => {
+                setAction(event.target.value);
+                setValue("");
+              }}
             >
               {archived ? (
                 <option value="archive">Restore issues</option>
@@ -213,7 +217,11 @@ export function BulkIssueDialog({
           </Field>
           {action === "status" && (
             <Field label="New status">
-              <select name="value" required defaultValue="">
+              <select
+                value={value}
+                required
+                onChange={(event) => setValue(event.target.value)}
+              >
                 <option value="" disabled>
                   Choose a status
                 </option>
@@ -227,7 +235,11 @@ export function BulkIssueDialog({
           )}
           {action === "priority" && (
             <Field label="New priority">
-              <select name="value" required defaultValue="">
+              <select
+                value={value}
+                required
+                onChange={(event) => setValue(event.target.value)}
+              >
                 <option value="" disabled>
                   Choose a priority
                 </option>
@@ -241,7 +253,11 @@ export function BulkIssueDialog({
           )}
           {action === "assignee" && (
             <Field label="New assignee">
-              <select name="value" required defaultValue="">
+              <select
+                value={value}
+                required
+                onChange={(event) => setValue(event.target.value)}
+              >
                 <option value="" disabled>
                   Choose an assignee
                 </option>

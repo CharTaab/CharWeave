@@ -47,6 +47,7 @@ import {
   Avatar,
   Brand,
   Dialog,
+  dismissDisclosure,
   Empty,
   ErrorNote,
   Field,
@@ -185,6 +186,11 @@ function WorkspaceShell({
 
   return (
     <div className="shell">
+      {!mobileOpen && (
+        <a className="skip-link" href="#main-content">
+          Skip to main content
+        </a>
+      )}
       {mobileOpen && (
         <button
           className="sidebar-scrim"
@@ -326,7 +332,12 @@ function WorkspaceShell({
           )}
         </div>
       </aside>
-      <main className="main-panel" inert={mobileOpen}>
+      <main
+        id="main-content"
+        className="main-panel"
+        tabIndex={-1}
+        inert={mobileOpen}
+      >
         <div className="topbar">
           <button
             ref={mobileTrigger}
@@ -363,7 +374,7 @@ function WorkspaceShell({
                 />
               </label>
             )}
-            <details className="profile">
+            <details className="profile" onKeyDown={dismissDisclosure}>
               <summary aria-label="Account menu">
                 <Avatar name={session.user.displayName} />
                 <ChevronDown size={15} aria-hidden="true" />

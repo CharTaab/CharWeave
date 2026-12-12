@@ -146,6 +146,26 @@ a {
   color: inherit;
   text-decoration: none;
 }
+.skip-link {
+  position: fixed;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-2);
+  z-index: 12;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--cw-radius-sm);
+  background: var(--cw-surface);
+  color: var(--cw-text);
+}
+.skip-link:not(:focus) {
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.main-panel:focus-visible {
+  outline-offset: -2px;
+}
 .sr-only {
   position: absolute;
   inline-size: 1px;
@@ -588,12 +608,13 @@ a {
   inset-block-start: calc(100% + var(--space-3));
   inset-inline-end: 0;
   z-index: 5;
-  min-inline-size: 175px;
+  inline-size: min(260px, calc(100vw - var(--gutter) - var(--gutter)));
   padding: var(--space-3);
   border: 1px solid var(--cw-border);
   background: var(--cw-surface);
   border-radius: var(--cw-radius-md);
   box-shadow: var(--cw-shadow-popover);
+  overflow-wrap: anywhere;
 }
 .profile-menu small {
   display: block;
@@ -701,12 +722,15 @@ a {
 .filters {
   display: flex;
   flex: 1 1 auto;
+  min-inline-size: 0;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
 .filter-control {
   display: inline-flex;
   align-items: center;
+  min-inline-size: 0;
+  max-inline-size: min(100%, 16rem);
   padding-inline-start: var(--space-2);
   border: 1px solid var(--cw-border);
   border-radius: var(--cw-radius-sm);
@@ -717,10 +741,12 @@ a {
 }
 .filter-control select {
   min-block-size: 33px;
+  min-inline-size: 0;
   padding-inline-end: var(--space-1);
   border: 0;
   background: var(--cw-surface);
   border-radius: var(--cw-radius-sm);
+  text-overflow: ellipsis;
 }
 .sort-control {
   flex: none;
@@ -954,10 +980,16 @@ a {
   color: var(--cw-priority-low);
 }
 .status-pill {
+  max-inline-size: 100%;
+  white-space: normal;
   background: var(--cw-surface-raised);
   border-radius: var(--radius-pill);
   padding: 3px var(--space-2);
   font-weight: 650;
+}
+.status-pill > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 .status-pill.in_progress {
   background: var(--color-status-info-bg);
@@ -1157,7 +1189,7 @@ a {
 }
 .detail-properties > div {
   display: grid;
-  grid-template-columns: 100px 1fr;
+  grid-template-columns: 100px minmax(0, 1fr);
   gap: var(--space-2);
   align-items: center;
   padding-block: var(--space-2);
@@ -1167,8 +1199,18 @@ a {
   font-size: var(--cw-text-sm);
   color: var(--cw-text-muted);
 }
+.detail-properties > div:has(.status-menu[open]) {
+  align-items: start;
+}
+.detail-properties > div:has(.status-menu[open]) dt {
+  padding-block-start: var(--space-2);
+}
 .status-menu {
-  position: relative;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.status-menu[open] {
+  inline-size: 100%;
 }
 .status-menu summary {
   display: flex;
@@ -1184,11 +1226,7 @@ a {
   display: none;
 }
 .status-options {
-  position: absolute;
-  inset-block-start: calc(100% + var(--space-1));
-  inset-inline-start: 0;
-  z-index: 2;
-  min-inline-size: max-content;
+  margin-block-start: var(--space-1);
   padding: var(--space-1);
   border: 1px solid var(--cw-border);
   border-radius: var(--cw-radius-sm);
@@ -1197,6 +1235,7 @@ a {
 }
 .detail-properties dd {
   margin: 0;
+  min-inline-size: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1241,6 +1280,7 @@ a {
 }
 .calendar-day {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-1);
   min-block-size: 4.5rem;
@@ -1251,8 +1291,17 @@ a {
   overflow-wrap: anywhere;
 }
 .calendar-day .table-issue {
+  display: block;
+  min-inline-size: 0;
+  background: var(--cw-surface-raised);
   text-align: start;
   padding: var(--space-1);
+}
+.calendar-day .table-issue span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .calendar-agenda-date {
   display: none;

@@ -70,6 +70,7 @@ import {
   Avatar,
   DataCell,
   DataTable,
+  dismissDisclosure,
   Dialog,
   Empty,
   ErrorNote,
@@ -179,7 +180,7 @@ function StatusPill({
   return (
     <span className={`status-pill ${statusCategory(value, columns)}`}>
       <Icon aria-hidden="true" size={15} />
-      {statusName(value, columns)}
+      <span>{statusName(value, columns)}</span>
     </span>
   );
 }
@@ -250,7 +251,7 @@ function IssueCard({
         </span>
       )}
       {onMove && columns.length > 1 && (
-        <details className="card-move">
+        <details className="card-move" onKeyDown={dismissDisclosure}>
           <summary aria-label={`Move ${item.key}`}>
             <MoveIcon size={15} /> Move to
           </summary>
@@ -592,7 +593,10 @@ function IssueDetail({
                   <dt>Status</dt>
                   <dd>
                     {canEdit ? (
-                      <details className="status-menu">
+                      <details
+                        className="status-menu"
+                        onKeyDown={dismissDisclosure}
+                      >
                         <summary aria-label="Issue status">
                           <StatusPill value={issue.status} columns={columns} />
                           <ChevronDown size={15} aria-hidden="true" />
@@ -881,8 +885,8 @@ export function Issues({
         <div className="filters">
           <label className="filter-control">
             <ListFilter size={16} aria-hidden="true" />
-            <span className="sr-only">Filter by status</span>
             <select
+              aria-label="Filter by status"
               value={search.status ?? ""}
               onChange={(event) =>
                 update({
@@ -901,8 +905,8 @@ export function Issues({
           </label>
           <label className="filter-control">
             <Flag size={15} aria-hidden="true" />
-            <span className="sr-only">Filter by priority</span>
             <select
+              aria-label="Filter by priority"
               value={search.priority ?? ""}
               onChange={(event) =>
                 update({
@@ -920,8 +924,8 @@ export function Issues({
             </select>
           </label>
           <label className="filter-control">
-            <span className="sr-only">Filter by assignee</span>
             <select
+              aria-label="Filter by assignee"
               value={search.assignee ?? ""}
               onChange={(event) =>
                 update({ assignee: event.target.value || undefined })
@@ -983,8 +987,8 @@ export function Issues({
           </label>
         )}
         <label className="filter-control sort-control">
-          <span className="sr-only">Sort by</span>
           <select
+            aria-label="Sort by"
             value={search.sort ?? "newest"}
             onChange={(event) =>
               update({
@@ -1031,7 +1035,7 @@ export function Issues({
             Review selection ({selectedIssues.length}/{maxBulkIssues})
           </button>
         )}
-        {project.role === "admin" && (
+        {project.role === "admin" && !search.view && (
           <button
             className="button secondary"
             onClick={() => setColumnEditor("new")}

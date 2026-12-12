@@ -6,7 +6,12 @@ import {
   useRef,
   useState,
 } from "react";
-import type { AriaAttributes, FormEvent, ReactNode } from "react";
+import type {
+  AriaAttributes,
+  FormEvent,
+  KeyboardEvent,
+  ReactNode,
+} from "react";
 import { CopyIcon, CircleAlert, Eye, EyeOff, X } from "./icons";
 import { errorMessage } from "./api";
 import { Wordmark } from "./brand";
@@ -127,6 +132,15 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
       </span>
     </div>
   );
+}
+
+export function dismissDisclosure(event: KeyboardEvent<HTMLDetailsElement>) {
+  const disclosure = event.currentTarget;
+  if (event.key !== "Escape" || !disclosure.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  disclosure.open = false;
+  disclosure.querySelector("summary")?.focus();
 }
 
 export function Dialog({
