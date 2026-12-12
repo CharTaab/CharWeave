@@ -190,16 +190,33 @@ export const editIssueInput = z
   .partial()
   .refine((value) => Object.keys(value).length > 0);
 export const transitionInput = z.strictObject({ status: statusId });
-export const issueQuery = z.strictObject({
-  q: z.string().trim().max(120).default(""),
-  status: statusId.optional(),
-  priority: priority.optional(),
-  sprint: z.union([uuid, z.literal("backlog")]).optional(),
-  assignee: z.union([uuid, z.literal("unassigned")]).optional(),
-  sort: issueOrder.default("newest"),
+export const issueArchiveInput = z.strictObject({ archived: z.boolean() });
+const dueDateFilter = issueFields.dueDate.unwrap().optional();
+export const issueQuery = z
+  .strictObject({
+    q: z.string().trim().max(120).default(""),
+    status: statusId.optional(),
+    priority: priority.optional(),
+    sprint: z.union([uuid, z.literal("backlog")]).optional(),
+    archived: z.literal("only").optional(),
+    dueFrom: dueDateFilter,
+    dueTo: dueDateFilter,
+    assignee: z.union([uuid, z.literal("unassigned")]).optional(),
+    sort: issueOrder.default("newest"),
+    cursor: z
+      .string()
+      .regex(/^[\w-]{1,150}$/)
+      .optional(),
+  })
+  .refine(({ dueFrom, dueTo }) => !dueFrom || !dueTo || dueFrom <= dueTo, {
+    path: ["dueTo"],
+  });
+export const issueActivityQuery = z.strictObject({
   cursor: z
     .string()
-    .regex(/^[\w-]{1,150}$/)
+    .regex(/^[1-9][0-9]{0,9}$/)
+    .transform(Number)
+    .pipe(z.number().max(2147483647))
     .optional(),
 });
 export const issueCommentInput = z.strictObject({
@@ -298,9 +315,16 @@ export type Issue = {
   assignee: IssueAssignee | null;
   parentId: string | null;
   sprintId: string | null;
+  archivedAt: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
+};
+export type IssueActivity = {
+  version: number;
+  type: string;
+  actor: string;
+  occurredAt: string;
 };
 const shortText = z
   .string()

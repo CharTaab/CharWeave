@@ -458,15 +458,16 @@ function WorkspaceShell({
                     Access
                   </button>
                 )}
-                {hasProjectPermission(project, "issues") && (
-                  <button
-                    className="button primary"
-                    onClick={() => setCreatingIssue("todo")}
-                  >
-                    <Plus size={18} />
-                    New issue
-                  </button>
-                )}
+                {search.view !== "archive" &&
+                  hasProjectPermission(project, "issues") && (
+                    <button
+                      className="button primary"
+                      onClick={() => setCreatingIssue("todo")}
+                    >
+                      <Plus size={18} />
+                      New issue
+                    </button>
+                  )}
               </div>
             </header>
             <nav className="view-tabs" aria-label="Project views">
@@ -479,12 +480,32 @@ function WorkspaceShell({
                 Board
               </button>
               <button
-                className={search.view ? "selected" : ""}
-                aria-pressed={Boolean(search.view)}
+                className={search.view === "list" ? "selected" : ""}
+                aria-pressed={search.view === "list"}
                 onClick={() => update({ view: "list" })}
               >
                 <List size={18} />
                 List
+              </button>
+              <button
+                className={search.view === "calendar" ? "selected" : ""}
+                aria-pressed={search.view === "calendar"}
+                onClick={() => update({ view: "calendar" })}
+              >
+                Calendar
+              </button>
+              <button
+                className={search.view === "archive" ? "selected" : ""}
+                aria-pressed={search.view === "archive"}
+                onClick={() =>
+                  update({
+                    view: "archive",
+                    sprint: undefined,
+                    status: undefined,
+                  })
+                }
+              >
+                Archive
               </button>
               <button onClick={() => setDialog("sprints")}>Sprints</button>
               {hasProjectPermission(project, "automation") && (
@@ -501,6 +522,7 @@ function WorkspaceShell({
                 showIssues={(sprint) => {
                   update({
                     sprint,
+                    view: search.view === "archive" ? "list" : search.view,
                     issue: undefined,
                     q: undefined,
                     status: undefined,

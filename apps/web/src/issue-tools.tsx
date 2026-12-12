@@ -49,7 +49,8 @@ function ChecklistTools(props: Props) {
     "checklists",
   );
   const [creating, setCreating] = useState(false);
-  const editable = hasProjectPermission(project, "checklists");
+  const editable =
+    !issue.archivedAt && hasProjectPermission(project, "checklists");
   return (
     <section className="issue-comments" aria-label="Issue checklists">
       <div className="feature-heading">
@@ -192,7 +193,7 @@ function ChecklistCard({
 function Subtasks(props: Props) {
   const { issue, project, session, onOpen } = props;
   const { query, refresh } = useIssueTool<Issue[]>(props, "subtasks");
-  const editable = hasProjectPermission(project, "issues");
+  const editable = !issue.archivedAt && hasProjectPermission(project, "issues");
   const [requestKey, setRequestKey] = useState<string>();
   const client = useQueryClient();
   return (
@@ -263,13 +264,14 @@ function fileBase64(file: File) {
 }
 
 function Attachments(props: Props) {
-  const { project, session } = props;
+  const { issue, project, session } = props;
   const { path, query, save, change } = useIssueTool<Attachment[]>(
     props,
     "attachments",
   );
   const [uploading, setUploading] = useState(false);
-  const editable = hasProjectPermission(project, "attachments");
+  const editable =
+    !issue.archivedAt && hasProjectPermission(project, "attachments");
   return (
     <section className="issue-comments" aria-label="Issue attachments">
       <div className="feature-heading">
@@ -406,7 +408,8 @@ export function IssueSprint({
   const current = sprints.data.find((item) => item.id === issue.sprintId);
   const open = (item: Sprint) =>
     item.state === "active" || item.state === "draft";
-  return hasProjectPermission(project, "sprintScope") &&
+  return !issue.archivedAt &&
+    hasProjectPermission(project, "sprintScope") &&
     (!current || open(current)) ? (
     <>
       <Field label="Sprint">

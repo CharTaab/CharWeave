@@ -7,7 +7,8 @@ export type Search = {
   project?: string;
   section?: "admin";
   mcp?: "access";
-  view?: "list";
+  view?: "list" | "calendar" | "archive";
+  month?: string;
   issue?: string;
   q?: string;
   status?: BoardStatus;
@@ -29,7 +30,17 @@ export const rootRoute = createRootRoute({
       issue: id(search.issue),
       section: search.section === "admin" ? "admin" : undefined,
       mcp: search.mcp === "access" ? "access" : undefined,
-      view: search.view === "list" ? "list" : undefined,
+      view:
+        search.view === "list" ||
+        search.view === "calendar" ||
+        search.view === "archive"
+          ? search.view
+          : undefined,
+      month:
+        typeof search.month === "string" &&
+        /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(search.month)
+          ? search.month
+          : undefined,
       q:
         typeof search.q === "string"
           ? search.q.slice(0, 120) || undefined

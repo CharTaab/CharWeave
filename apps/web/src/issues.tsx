@@ -53,6 +53,12 @@ import type {
 } from "@charweave/contracts";
 import { api, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
+import { IssueActivityLog, IssueLifecycleActions } from "./issue-lifecycle";
+import {
+  calendarDates,
+  currentCalendarMonth,
+  IssueCalendar,
+} from "./issue-calendar";
 import { IssueSprint, IssueTools } from "./issue-tools";
 import type { Search } from "./navigation";
 import {
@@ -490,6 +496,7 @@ function IssueDetail({
     },
   });
   const issue = query.data;
+  const canEdit = editable && !issue?.archivedAt;
 
   return (
     <Dialog
@@ -501,7 +508,7 @@ function IssueDetail({
       <ErrorNote error={query.error} />
       {!query.isError && issue && (
         <>
-          {editingVersion ? (
+          {editingVersion && canEdit ? (
             <AsyncForm
               submitLabel="Save changes"
               cancel={() => setEditingVersion(undefined)}
@@ -533,7 +540,7 @@ function IssueDetail({
               <div className="detail-heading">
                 <span className="type-name">{typeLabels[issue.type]}</span>
                 <h3>{issue.title}</h3>
-                {editable && (
+                {canEdit && (
                   <button
                     type="button"
                     className="button secondary"
@@ -543,11 +550,12 @@ function IssueDetail({
                   </button>
                 )}
               </div>
+              {issue.archivedAt && <p>Archived issue</p>}
               <dl className="detail-properties">
                 <div>
                   <dt>Status</dt>
                   <dd>
-                    {editable ? (
+                    {canEdit ? (
                       <details className="status-menu">
                         <summary aria-label="Issue status">
                           <StatusPill value={issue.status} columns={columns} />
@@ -627,8 +635,20 @@ function IssueDetail({
               <IssueComments
                 issue={issue}
                 session={session}
-                editable={hasProjectPermission(project, "comments")}
+                editable={
+                  !issue.archivedAt && hasProjectPermission(project, "comments")
+                }
               />
+              <IssueActivityLog issue={issue} session={session} />
+              {editable && (
+                <IssueLifecycleActions
+                  issue={issue}
+                  session={session}
+                  onChange={onChange}
+                  onOpen={onOpen}
+                  reload={() => void query.refetch()}
+                />
+              )}
             </>
           )}
         </>
@@ -661,24 +681,33 @@ export function Issues({
     queryFn: () => api<BoardColumn[]>(`/projects/${project.id}/board/columns`),
   });
   const columns = columnsQuery.data ?? [];
-  const filters = useMemo(
-    () => ({
+  const archiveView = search.view === "archive";
+  const calendarView = search.view === "calendar";
+  const calendarMonth = search.month ?? currentCalendarMonth();
+  const filters = useMemo(() => {
+    const { start, end } = calendarDates(calendarMonth);
+    return {
       q: search.q,
       status: search.status,
       priority: search.priority,
       assignee: search.assignee,
       sprint: search.sprint,
       sort: search.sort,
-    }),
-    [
-      search.q,
-      search.status,
-      search.priority,
-      search.assignee,
-      search.sprint,
-      search.sort,
-    ],
-  );
+      archived: archiveView ? "only" : undefined,
+      dueFrom: calendarView ? start.toISOString().slice(0, 10) : undefined,
+      dueTo: calendarView ? end.toISOString().slice(0, 10) : undefined,
+    };
+  }, [
+    search.q,
+    search.status,
+    search.priority,
+    search.assignee,
+    search.sprint,
+    search.sort,
+    archiveView,
+    calendarView,
+    calendarMonth,
+  ]);
   const issuePrefix = ["issues", session.user.id, project.id] as const;
   const queryKey = [...issuePrefix, filters];
   const query = useInfiniteQuery({
@@ -711,6 +740,17 @@ export function Issues({
   const issueKey = (id: string) => ["issue", session.user.id, project.id, id];
   const save = (item: Issue) => {
     client.setQueryData(issueKey(item.id), item);
+    client.setQueryData<InfiniteData<Page<Issue>>>(
+      queryKey,
+      (current) =>
+        current && {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            items: page.items.map((row) => (row.id === item.id ? item : row)),
+          })),
+        },
+    );
     void client.invalidateQueries({ queryKey: issuePrefix });
   };
   const move = useMutation({
@@ -885,19 +925,38 @@ export function Issues({
           </p>
         ) : accessDenied || (query.isError && !query.data) ? (
           <ErrorNote error={query.error} />
-        ) : items.length === 0 && (activeFilters || search.view === "list") ? (
+        ) : calendarView ? (
+          <IssueCalendar
+            month={calendarMonth}
+            issues={items}
+            onMonth={(month) => update({ month })}
+            onOpen={(issue) => {
+              move.reset();
+              update({ issue });
+            }}
+          />
+        ) : items.length === 0 &&
+          (activeFilters || search.view === "list" || archiveView) ? (
           <Empty
             icon={
               activeFilters ? <SearchX size={24} /> : <ListTodo size={24} />
             }
-            title={activeFilters ? "No matching issues" : "No issues yet"}
+            title={
+              activeFilters
+                ? "No matching issues"
+                : archiveView
+                  ? "No archived issues"
+                  : "No issues yet"
+            }
           >
             <p>
               {activeFilters
                 ? "Try changing your search or filters."
-                : "Issues in this project appear here."}
+                : archiveView
+                  ? "Archived issues appear here."
+                  : "Issues in this project appear here."}
             </p>
-            {!activeFilters && editable && (
+            {!activeFilters && editable && !archiveView && (
               <button
                 className="button secondary"
                 onClick={() => setCreating("todo")}
@@ -907,7 +966,7 @@ export function Issues({
               </button>
             )}
           </Empty>
-        ) : search.view === "list" ? (
+        ) : search.view === "list" || archiveView ? (
           <DataTable
             label="Issues"
             columns={["Issue", "Status", "Priority", "Assignee", "Due date"]}
@@ -1115,7 +1174,7 @@ export function Issues({
           </p>
         )}
       </div>
-      {creating && editable && !accessDenied && (
+      {creating && editable && !accessDenied && !archiveView && (
         <NewIssue
           project={project}
           columns={columns}

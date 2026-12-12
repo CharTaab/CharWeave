@@ -1214,6 +1214,51 @@ a {
 .feature-heading {
   justify-content: space-between;
 }
+.calendar-header {
+  margin-block-end: var(--space-3);
+}
+.issue-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
+}
+.calendar-weekday {
+  font-weight: 650;
+  padding: var(--space-2);
+}
+.calendar-day {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-block-size: 4.5rem;
+  padding: var(--space-2);
+  border: 1px solid var(--cw-border);
+  border-radius: var(--cw-radius-sm);
+  background: var(--cw-surface);
+  overflow-wrap: anywhere;
+}
+.calendar-day .table-issue {
+  text-align: start;
+  padding: var(--space-1);
+}
+.calendar-agenda-date {
+  display: none;
+}
+@media (max-width: 720px) {
+  .issue-calendar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-weekday,
+  .calendar-spacer,
+  .calendar-empty,
+  .calendar-numeric-date {
+    display: none;
+  }
+  .calendar-agenda-date {
+    display: inline;
+  }
+}
 .feature-card,
 .feature-list {
   display: grid;

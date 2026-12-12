@@ -22,6 +22,8 @@ import {
   createIssueInput,
   editIssueInput,
   issueCommentInput,
+  issueActivityQuery,
+  issueArchiveInput,
   issueCommentQuery,
   issueQuery,
   loginInput,
@@ -59,6 +61,17 @@ export function version(request: FastifyRequest, resource = "issue") {
     );
   }
   return Number(match[1]);
+}
+
+function issueRequestKey(request: FastifyRequest) {
+  const key = request.headers["idempotency-key"];
+  if (typeof key !== "string" || !/^[\w.-]{1,100}$/.test(key))
+    throw new ApiError(
+      "INVALID_REQUEST_KEY",
+      "Send an Idempotency-Key for this issue.",
+      400,
+    );
+  return key;
 }
 
 @Controller("health")
@@ -724,14 +737,7 @@ export class WorkController {
   ) {
     return this.accounts.runAs(request, { write: true }, async ({ user }) => {
       const actor = { user, requestId: request.id };
-      const key = request.headers["idempotency-key"];
-      if (typeof key !== "string" || !/^[\w.-]{1,100}$/.test(key)) {
-        throw new ApiError(
-          "INVALID_REQUEST_KEY",
-          "Send an Idempotency-Key for this issue.",
-          400,
-        );
-      }
+      const key = issueRequestKey(request);
       return respond(
         request,
         await this.work.createIssue(
@@ -792,6 +798,57 @@ export class WorkController {
     return this.accounts.runAs(request, { write: false }, async ({ user }) => {
       return respond(request, await this.work.issue(parse(uuid, id), user));
     });
+  }
+
+  @Get("issues/:id/activity")
+  issueActivity(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.accounts.runAs(request, {}, async ({ user }) =>
+      respond(
+        request,
+        await this.work.issueActivity(
+          parse(uuid, id),
+          user,
+          parse(issueActivityQuery, query).cursor,
+        ),
+      ),
+    );
+  }
+
+  @Post("issues/:id/clone")
+  cloneIssue(@Req() request: FastifyRequest, @Param("id") id: string) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) =>
+      respond(
+        request,
+        await this.work.cloneIssue(
+          parse(uuid, id),
+          { user, requestId: request.id },
+          issueRequestKey(request),
+        ),
+      ),
+    );
+  }
+
+  @Patch("issues/:id/archive")
+  archiveIssue(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) =>
+      respond(
+        request,
+        await this.work.setIssueArchived(
+          parse(uuid, id),
+          { user, requestId: request.id },
+          version(request),
+          parse(issueArchiveInput, body).archived,
+        ),
+      ),
+    );
   }
 
   @Patch("issues/:id")

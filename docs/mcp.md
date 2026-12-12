@@ -103,6 +103,8 @@ The server registers only the tools allowed by the effective permission set.
 
 Issue edits and moves use optimistic concurrency. Read the current issue first, send its latest version, and stop when the server reports a conflict. Retry the same `create_issue` request with the same `requestKey` only when retrying the same operation. Pass the previous page's `nextCursor` as `cursor` with the same filters to read more issues. Issue creation and editing accept an `assigneeId` for an eligible project member. Set it to `null` to leave the issue unassigned. Comments are available in the web app.
 
+`list_issues` returns active issues by default. Use `archived: "only"` to browse the archive, and use `dueFrom` and `dueTo` for inclusive date filters in `YYYY-MM-DD` format. Archived issues can be read. Restore them from the web app before editing or moving them.
+
 The transport accepts one JSON-RPC MCP message per HTTP `POST`. Missing or invalid bearer credentials receive `401`. `GET` and `DELETE` requests to the MCP endpoint are rejected. Browser-origin requests must pass the same-origin check used by the web application.
 
 ## Base prompt

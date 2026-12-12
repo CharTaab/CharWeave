@@ -137,6 +137,9 @@ test("signed-in users create and move issues across board and list views", async
     .getByLabel("Description")
     .fill("Test the first-run workflow.");
   await page.getByRole("dialog").getByLabel("Priority").selectOption("high");
+  const today = new Date();
+  const dueDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-12`;
+  await page.getByRole("dialog").getByLabel("Due date").fill(dueDate);
   await page
     .getByRole("dialog")
     .getByLabel("Assignee")
@@ -309,7 +312,45 @@ test("signed-in users create and move issues across board and list views", async
   const download = page.waitForEvent("download");
   await attachment.click();
   expect((await download).suggestedFilename()).toBe("release.txt");
+  await page.getByRole("button", { name: "Duplicate issue" }).click();
+  const duplicate = page.getByRole("dialog", { name: `${key}-3` });
+  await expect(duplicate).toBeVisible();
+  await expect(duplicate.getByText("0/1 complete")).toBeVisible();
+  await expect(duplicate.getByText("No attachments yet.")).toBeVisible();
+  await duplicate.getByText("Issue activity", { exact: true }).click();
+  await expect(
+    duplicate.getByText("Duplicated the issue", { exact: false }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await duplicate.getByRole("button", { name: "Archive issue" }).click();
+  await expect(
+    duplicate.getByText("Archived issue", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    duplicate.getByRole("button", { name: "Edit issue" }),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await page.getByRole("button", { name: new RegExp(`${key}-3`) }).click();
+  await duplicate.getByRole("button", { name: "Restore issue" }).click();
+  await expect(
+    duplicate.getByRole("button", { name: "Edit issue" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("heading", { name: "No archived issues" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  const calendar = page.getByRole("region", { name: "Due-date calendar" });
+  await expect(
+    calendar.getByRole("button", { name: new RegExp(`${key}-3`) }),
+  ).toBeVisible();
+  await calendar.getByRole("button", { name: "Next month" }).click();
+  await expect(calendar.getByText("No issues due this month.")).toBeVisible();
+  await calendar.getByRole("button", { name: "Today" }).click();
+  await expect(
+    calendar.getByRole("button", { name: new RegExp(`${key}-3`) }),
+  ).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();

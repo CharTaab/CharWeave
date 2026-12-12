@@ -200,6 +200,18 @@ test("implemented screens use the bundled theme and fit desktop and mobile", asy
   await audit(page, "search-empty");
   await page.getByRole("button", { name: "Clear filters" }).click();
 
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Due-date calendar" }),
+  ).toBeVisible();
+  await audit(page, "issue-calendar");
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "No archived issues" }),
+  ).toBeVisible();
+  await audit(page, "issue-archive");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+
   await page.getByRole("button", { name: "Workspace members" }).click();
   await expect(
     dialog().getByRole("heading", { name: "Members", exact: true }),

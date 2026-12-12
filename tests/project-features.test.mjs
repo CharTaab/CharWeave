@@ -388,4 +388,107 @@ test("issue tools, sprint lifecycle, automation, and delegated permissions", asy
   expectStatus(await remove(owner, `${checklists}/${checklist.id}`), 200);
   expectStatus(await grant("viewer"), 201);
   expectStatus(await remove(owner, `${roles}/${role.id}`), 200);
+
+  const due = expectStatus(
+    await newIssue(owner, projectPath, {
+      title: "Record the decision",
+      dueDate: "2026-12-11",
+    }),
+    201,
+  );
+  const duePath = `/issues/${due.id}`;
+  const monthQuery = `${projectPath}/issues?dueFrom=2026-12-01&dueTo=2026-12-31`;
+  assert.deepEqual(
+    expectStatus(await member.request(monthQuery), 200).items.map(
+      ({ id }) => id,
+    ),
+    [due.id],
+  );
+  expectStatus(
+    await member.request(
+      `${projectPath}/issues?dueFrom=2026-12-31&dueTo=2026-12-01`,
+    ),
+    400,
+  );
+  expectStatus(
+    await patch(member, `${duePath}/archive`, { archived: true }, due.version),
+    403,
+  );
+  expectStatus(await outside.request(`${duePath}/activity`), 401);
+  expectStatus(await member.request(`${otherIssuePath}/activity`), 404);
+  expectStatus(
+    await patch(owner, `${issuePath}/archive`, { archived: true }, 3),
+    409,
+  );
+
+  const archived = expectStatus(
+    await patch(owner, `${duePath}/archive`, { archived: true }, due.version),
+    200,
+  );
+  assert.ok(archived.archivedAt);
+  assert.deepEqual(
+    expectStatus(await member.request(monthQuery), 200).items,
+    [],
+  );
+  assert.deepEqual(
+    expectStatus(
+      await member.request(`${projectPath}/issues?archived=only`),
+      200,
+    ).items.map(({ id }) => id),
+    [due.id],
+  );
+  expectStatus(
+    await patch(
+      owner,
+      duePath,
+      { title: "Archived edits are blocked" },
+      archived.version,
+    ),
+    409,
+  );
+  expectStatus(
+    await post(owner, `${duePath}/checklists`, { name: "Blocked" }),
+    409,
+  );
+  expectStatus(
+    await patch(owner, `${duePath}/archive`, { archived: false }, due.version),
+    412,
+  );
+
+  const key = randomUUID();
+  const clone = (who) =>
+    who.request(`${duePath}/clone`, {
+      method: "POST",
+      headers: { "idempotency-key": key },
+    });
+  expectStatus(await clone(member), 403);
+  const copy = expectStatus(await clone(owner), 201);
+  assert.notEqual(copy.id, due.id);
+  assert.equal(copy.title, due.title);
+  assert.equal(copy.dueDate, due.dueDate);
+  assert.equal(copy.archivedAt, null);
+  assert.equal(expectStatus(await clone(owner), 201).id, copy.id);
+  const restored = expectStatus(
+    await patch(
+      owner,
+      `${duePath}/archive`,
+      { archived: false },
+      archived.version,
+    ),
+    200,
+  );
+  assert.equal(restored.archivedAt, null);
+  assert.deepEqual(
+    expectStatus(await member.request(`${duePath}/activity`), 200).items.map(
+      ({ type }) => type,
+    ),
+    ["issue.restore", "issue.archive", "issue.create"],
+  );
+  assert.deepEqual(
+    expectStatus(
+      await member.request(`${duePath}/activity?cursor=2`),
+      200,
+    ).items.map(({ type }) => type),
+    ["issue.create"],
+  );
 });

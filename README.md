@@ -60,6 +60,12 @@ Use **Sprints** to plan a time-boxed set of issues. Set a goal and dates, select
 
 Use **Automation** to create a rule that changes priority or status when an issue is created or moved. Optional conditions match the issue type and current status. Review recent runs in the same panel. Each rule uses its owner's current project access. Changes made by a rule do not trigger another rule.
 
+Use **Calendar** to see issues by due date and open them from the month view. On a narrow screen, the calendar groups issues in an agenda by date. Change a due date from the issue editor.
+
+Open an issue to see **Issue activity**, or use **Duplicate issue** to create a new issue with the same core fields. If your role can change checklists, the copy includes checklist items with their completion cleared. The copy starts with its own key, in To do, without an assignee, sprint, subtasks, attachments, or comments. Issue creation rules can update its status or priority.
+
+Use **Archive issue** to take an issue out of the board, list, and calendar. The archived issue stays available in **Archive**, where editors can restore it. Archive subtasks before their parent, and remove an issue from any open sprint before archiving it.
+
 ### Add people and grant access
 
 In **Administration → Accounts → New account**, create a local account and set a temporary password. Enable sign-in immediately or activate the account later from its account page. The user must change the temporary password before accessing work.
