@@ -6,10 +6,13 @@ import type { Executor } from "@charweave/db";
 import type {
   CreateIssue,
   CreateIssueComment,
+  CsvImportResult,
   BoardColumn,
   BoardStatus,
   EditIssue,
   Issue,
+  IssueAccess,
+  IssueAccessInput,
   IssueActivity,
   IssueAssignee,
   IssueBulkInput,
@@ -30,6 +33,13 @@ import { audit } from "./accounts.js";
 import { ApiError, conflict, forbidden, notFound } from "./http.js";
 import { Store } from "./store.js";
 import { runIssueAutomation } from "./automation.js";
+import {
+  assertIssueVisible,
+  issueRestricted,
+  issueVisible,
+} from "./issue-access.js";
+import { notifyAssignee, notifyMentions } from "./notifications.js";
+import { parseIssueCsv } from "./csv-import.js";
 
 const pageSize = 60;
 const defaultColumns = [
@@ -45,6 +55,7 @@ const defaultColumns = [
 const projectColumns = sql`p.id, p.workspace_id AS "workspaceId", p.name, p.key, p.description, m.role,
   ARRAY(SELECT unnest(cr.permissions) FROM project_roles cr WHERE cr.id = m.custom_role_id) AS permissions`;
 const issueColumns = sql`i.id, i.project_id AS "projectId", p.key || '-' || i.number AS key,
+  ${issueRestricted} AS restricted,
   i.number, i.title, i.description, i.status, i.priority, i.type, i.due_date::text AS "dueDate",
   u.display_name AS reporter,
   i.parent_id AS "parentId", i.sprint_id AS "sprintId",
@@ -53,9 +64,14 @@ const issueColumns = sql`i.id, i.project_id AS "projectId", p.key || '-' || i.nu
   i.version, i.created_at AS "createdAt", i.updated_at AS "updatedAt"`;
 const issueSource = sql`FROM issues i JOIN projects p ON p.id = i.project_id
   JOIN users u ON u.id = i.reporter_id LEFT JOIN users a ON a.id = i.assignee_id`;
-function issueConditions(id: string, query: Omit<IssueQuery, "cursor">) {
+function issueConditions(
+  id: string,
+  userId: string,
+  query: Omit<IssueQuery, "cursor">,
+) {
   return [
     sql`i.project_id = ${id}`,
+    issueVisible(userId),
     query.archived === "only"
       ? sql`i.archived_at IS NOT NULL`
       : sql`i.archived_at IS NULL`,
@@ -111,10 +127,10 @@ async function projectAccess(db: Executor, projectId: string, user: User) {
   return project;
 }
 
-async function getIssue(db: Executor, issueId: string) {
+async function getIssue(db: Executor, issueId: string, userId: string) {
   const issue = await one<Issue>(
     db,
-    sql`SELECT ${issueColumns} ${issueSource} WHERE i.id = ${issueId}`,
+    sql`SELECT ${issueColumns} ${issueSource} WHERE i.id = ${issueId} AND ${issueVisible(userId)}`,
   );
   if (!issue) throw notFound();
   return issue;
@@ -178,7 +194,12 @@ async function validateArchive(
     if (
       issue.parentId &&
       !planned.has(issue.parentId) &&
-      (await getIssue(db, issue.parentId)).archivedAt
+      (
+        await one<{ archived: boolean }>(
+          db,
+          sql`SELECT archived_at IS NOT NULL AS archived FROM issues WHERE id = ${issue.parentId}`,
+        )
+      )?.archived
     )
       throw conflict("Restore the parent issue first.");
     return;
@@ -227,8 +248,21 @@ async function validateEdit(db: Executor, current: Issue, change: IssueEdit) {
     "assigneeId" in change &&
     change.assigneeId &&
     change.assigneeId !== current.assignee?.id
-  )
+  ) {
     await requireAssignee(db, current.projectId, change.assigneeId);
+    if (
+      current.restricted &&
+      !(await one(
+        db,
+        sql`SELECT i.id FROM issues i WHERE i.id = ${current.id} AND ${issueVisible(change.assigneeId)}`,
+      ))
+    )
+      throw new ApiError(
+        "INVALID_ASSIGNEE",
+        "Choose an assignee who can read this issue.",
+        400,
+      );
+  }
   if ("status" in change)
     await requireBoardColumn(db, current.projectId, change.status);
 }
@@ -252,8 +286,14 @@ async function applyEdit(
   await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version, payload)
     VALUES (${current.id}, ${user.id}, ${transition ? "issue.transition" : "issue.edit"},
       ${current.version + 1}, ${JSON.stringify(payload)}::jsonb)`);
+  if (assigneeId && assigneeId !== current.assignee?.id)
+    await notifyAssignee(db, current.id, current.version + 1, user.id);
   if (transition)
-    await runIssueAutomation(db, await getIssue(db, current.id), "issue.moved");
+    await runIssueAutomation(
+      db,
+      await getIssue(db, current.id, user.id),
+      "issue.moved",
+    );
 }
 
 async function getTeam(db: Executor, workspaceId: string, teamId: string) {
@@ -328,6 +368,7 @@ export class Work {
   ) {
     const projectId = await issueProject(this.store.db, id);
     return this.withProject(projectId, user, write, async (db, project) => {
+      await assertIssueVisible(db, id, user.id);
       if (write) {
         const issue = await one<Pick<Issue, "archivedAt">>(
           db,
@@ -765,7 +806,7 @@ export class Work {
     return this.withProject<Page<Issue>>(id, user, false, async (db) => {
       if (query.status) await requireBoardColumn(db, id, query.status);
       const { cursor, ...filters } = query;
-      const signature = digest([id, filters]);
+      const signature = digest([id, user.id, filters]);
       const [num, token] = cursor
         ? Buffer.from(cursor, "base64url").toString("utf8").split(":")
         : [];
@@ -781,7 +822,7 @@ export class Work {
       }
       const ascending = query.sort === "oldest";
       const conditions = [
-        ...issueConditions(id, filters),
+        ...issueConditions(id, user.id, filters),
         cursor
           ? ascending
             ? sql`i.number > ${boundary}`
@@ -817,7 +858,7 @@ export class Work {
         db,
         sql`SELECT ${issueColumns}, c.name AS "statusName" ${issueSource}
         JOIN board_columns c ON c.project_id = i.project_id AND c.id = i.status
-        WHERE ${sql.join(issueConditions(id, filters), sql` AND `)}
+        WHERE ${sql.join(issueConditions(id, user.id, filters), sql` AND `)}
         ORDER BY i.number ${filters.sort === "oldest" ? sql`ASC` : sql`DESC`} LIMIT ${limit + 1}`,
       );
       if (items.length > limit)
@@ -831,19 +872,167 @@ export class Work {
     });
   }
 
+  importIssues(
+    projectId: string,
+    scope: Scope,
+    csv: string,
+    approved?: number[],
+  ) {
+    return this.withProject<CsvImportResult>(
+      projectId,
+      scope.user,
+      Boolean(approved),
+      async (db, project) => {
+        if (
+          !hasProjectPermission(project, "importIssues") ||
+          !hasProjectPermission(project, "issues")
+        )
+          throw forbidden();
+        const columns = await rows<Pick<BoardColumn, "id" | "name">>(
+          db,
+          sql`SELECT id, name FROM board_columns WHERE project_id = ${projectId}`,
+        );
+        const { rows: parsed, ignored } = parseIssueCsv(csv, columns);
+        const result: CsvImportResult = { rows: [], ignored };
+        const selected = new Set(approved);
+        for (const { externalId, issue, ...row } of parsed) {
+          if (externalId && issue) {
+            const signature = digest(issue);
+            const previous = await one<{ signature: string; visible: boolean }>(
+              db,
+              sql`SELECT r.request_digest AS signature,
+            ${issueVisible(scope.user.id)} AS visible FROM csv_issue_imports r JOIN issues i ON i.id = r.issue_id
+            WHERE r.project_id = ${projectId} AND r.user_id = ${scope.user.id} AND r.external_id = ${externalId}`,
+            );
+            if (previous) {
+              if (!previous.visible) {
+                row.status = "invalid";
+                row.message = "This row is unavailable.";
+              } else if (previous.signature === signature) {
+                row.status = "existing";
+              } else {
+                row.status = "invalid";
+                row.message =
+                  "This external ID was imported with different values.";
+              }
+            } else if (selected.has(row.row)) {
+              const created = await this.insertIssue(
+                db,
+                project,
+                scope,
+                issue,
+                randomUUID(),
+              );
+              await db.execute(sql`INSERT INTO csv_issue_imports (project_id, user_id, external_id, request_digest, issue_id)
+              VALUES (${projectId}, ${scope.user.id}, ${externalId}, ${signature}, ${created.id})`);
+              row.status = "imported";
+            } else if (approved) {
+              row.status = "invalid";
+              row.message = "This row was not included in the confirmation.";
+            }
+          }
+          result.rows.push(row);
+        }
+        if (result.rows.some(({ status }) => status === "imported"))
+          await audit(
+            db,
+            "project.issues_import",
+            projectId,
+            scope.user.id,
+            scope.requestId,
+          );
+        return result;
+      },
+    );
+  }
+
   issueSubtasks(id: string, user: User) {
     return this.withIssue(id, user, false, (db, project) =>
       rows<Issue>(
         db,
         sql`SELECT ${issueColumns} ${issueSource}
-        WHERE i.project_id = ${project.id} AND i.parent_id = ${id} ORDER BY i.number`,
+        WHERE i.project_id = ${project.id} AND i.parent_id = ${id}
+        AND ${issueVisible(user.id)} ORDER BY i.number`,
       ),
     );
   }
 
   async issue(id: string, user: User) {
     const projectId = await issueProject(this.store.db, id);
-    return this.withProject(projectId, user, false, (db) => getIssue(db, id));
+    return this.withProject(projectId, user, false, (db) =>
+      getIssue(db, id, user.id),
+    );
+  }
+
+  issueAccess(id: string, user: User) {
+    return this.withIssue<IssueAccess>(id, user, false, async (db, project) => {
+      if (project.role !== "admin") throw forbidden();
+      const issue = await getIssue(db, id, user.id);
+      if (issue.parentId) throw conflict("Manage access on the parent issue.");
+      const members = await rows<IssueAccess["members"][number]>(
+        db,
+        sql`SELECT u.id, u.username, u.display_name AS "displayName"
+        FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ${project.id} AND u.state = 'active'
+        ORDER BY u.display_name, u.id`,
+      );
+      const readers = await rows<{ id: string }>(
+        db,
+        sql`SELECT user_id AS id FROM issue_readers WHERE issue_id = ${id}`,
+      );
+      return {
+        restricted: issue.restricted,
+        readers: readers.map(({ id }) => id),
+        members,
+      };
+    });
+  }
+
+  setIssueAccess(
+    id: string,
+    scope: Scope,
+    version: number,
+    input: IssueAccessInput,
+    confirm: () => Promise<void>,
+  ) {
+    const { user, requestId } = scope;
+    return this.withIssue(id, user, true, async (db, project) => {
+      if (project.role !== "admin") throw forbidden();
+      const issue = await getIssue(db, id, user.id);
+      if (issue.parentId) throw conflict("Manage access on the parent issue.");
+      requireCurrentVersion(issue, version);
+      if (input.restricted) {
+        if (!input.readers.includes(user.id))
+          throw conflict("Keep your own access when restricting this issue.");
+        const readers = await rows<{ id: string }>(
+          db,
+          sql`SELECT u.id FROM project_members m JOIN users u ON u.id = m.user_id
+          WHERE m.project_id = ${project.id} AND u.state = 'active'
+          AND u.id IN (${sql.join(
+            input.readers.map((id) => sql`${id}`),
+            sql`, `,
+          )})`,
+        );
+        if (readers.length !== input.readers.length)
+          throw conflict("Choose active members of this project.");
+      }
+      await confirm();
+      await db.execute(sql`DELETE FROM issue_readers WHERE issue_id = ${id}`);
+      if (input.restricted)
+        await db.execute(sql`INSERT INTO issue_readers (issue_id, project_id, user_id)
+          VALUES ${sql.join(
+            input.readers.map(
+              (reader) => sql`(${id}, ${project.id}, ${reader})`,
+            ),
+            sql`, `,
+          )}`);
+      await db.execute(
+        sql`UPDATE issues SET restricted = ${input.restricted}, version = version + 1, updated_at = now() WHERE id = ${id}`,
+      );
+      await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version)
+        VALUES (${id}, ${user.id}, 'issue.access', ${version + 1})`);
+      await audit(db, "project.issue_access", project.id, user.id, requestId);
+      return getIssue(db, id, user.id);
+    });
   }
 
   issueActivity(id: string, user: User, cursor?: number) {
@@ -882,32 +1071,29 @@ export class Work {
   }
 
   async issueComments(id: string, user: User, cursor?: string) {
-    const projectId = await issueProject(this.store.db, id);
-    return this.withProject<Page<IssueComment>>(
-      projectId,
-      user,
-      false,
-      async (db) => {
-        const items = await rows<IssueComment>(
-          db,
-          sql`SELECT ${commentColumns} FROM issue_comments c JOIN users u ON u.id = c.author_id
+    return this.withIssue<Page<IssueComment>>(id, user, false, async (db) => {
+      const items = await rows<IssueComment>(
+        db,
+        sql`SELECT ${commentColumns} FROM issue_comments c JOIN users u ON u.id = c.author_id
         WHERE c.issue_id = ${id} AND ${cursor ? sql`c.id < ${cursor}::bigint` : sql`true`}
         ORDER BY c.id DESC LIMIT ${pageSize + 1}`,
-        );
-        return {
-          items: items.slice(0, pageSize),
-          nextCursor: items.length > pageSize ? items[pageSize - 1]!.id : null,
-        };
-      },
-    );
+      );
+      return {
+        items: items.slice(0, pageSize),
+        nextCursor: items.length > pageSize ? items[pageSize - 1]!.id : null,
+      };
+    });
   }
 
   async addIssueComment(id: string, user: User, input: CreateIssueComment) {
     return this.withIssue(id, user, true, async (db, project) => {
       if (!hasProjectPermission(project, "comments")) throw forbidden();
-      await db.execute(sql`INSERT INTO issue_comments (issue_id, author_id, request_key, body)
+      const inserted = await one(
+        db,
+        sql`INSERT INTO issue_comments (issue_id, author_id, request_key, body)
         VALUES (${id}, ${user.id}, ${input.requestKey}, ${input.body})
-        ON CONFLICT (issue_id, author_id, request_key) DO NOTHING`);
+        ON CONFLICT (issue_id, author_id, request_key) DO NOTHING RETURNING id`,
+      );
       const comment = await one<IssueComment>(
         db,
         sql`SELECT ${commentColumns} FROM issue_comments c JOIN users u ON u.id = c.author_id
@@ -918,13 +1104,21 @@ export class Work {
         throw conflict(
           "That request key has already been used with a different comment.",
         );
+      if (inserted)
+        await notifyMentions(db, id, comment.id, comment.body, user.id);
       return comment;
     });
   }
 
-  createIssue(id: string, scope: Scope, input: CreateIssue, key: string) {
+  createIssue(
+    id: string,
+    scope: Scope,
+    input: CreateIssue,
+    key: string,
+    restrictToCreator = false,
+  ) {
     return this.withProject(id, scope.user, true, (db, project) =>
-      this.insertIssue(db, project, scope, input, key),
+      this.insertIssue(db, project, scope, input, key, { restrictToCreator }),
     );
   }
 
@@ -935,8 +1129,8 @@ export class Work {
       scope.user,
       true,
       async (db, project) => {
+        const source = await getIssue(db, id, scope.user.id);
         if (!hasProjectPermission(project, "issues")) throw forbidden();
-        const source = await getIssue(db, id);
         return this.insertIssue(
           db,
           project,
@@ -950,7 +1144,7 @@ export class Work {
             status: "todo",
           },
           key,
-          id,
+          { sourceId: id },
         );
       },
     );
@@ -962,17 +1156,29 @@ export class Work {
     scope: Scope,
     input: CreateIssue,
     key: string,
-    sourceId?: string,
+    {
+      sourceId,
+      restrictToCreator = false,
+    }: { sourceId?: string; restrictToCreator?: boolean } = {},
   ) {
     if (!hasProjectPermission(project, "issues")) throw forbidden();
+    if (restrictToCreator && project.role !== "admin") throw forbidden();
     const id = project.id;
     const { assigneeId, ...fields } = input;
+    if (
+      restrictToCreator &&
+      (input.parentId || (assigneeId && assigneeId !== scope.user.id))
+    )
+      throw conflict(
+        "Create the restricted issue without a parent or another assignee.",
+      );
+    const creationFields = assigneeId ? { ...fields, assigneeId } : fields;
     const requestDigest = digest(
       sourceId
         ? ["clone", sourceId]
-        : assigneeId
-          ? { ...fields, assigneeId }
-          : fields,
+        : restrictToCreator
+          ? ["restricted", creationFields]
+          : creationFields,
     );
     const requestKey = sql`user_id = ${scope.user.id} AND project_id = ${id} AND idempotency_key = ${key}`;
     await db.execute(
@@ -989,7 +1195,7 @@ export class Work {
         throw conflict(
           "That request key has already been used with different values.",
         );
-      return getIssue(db, replay.issueId);
+      return getIssue(db, replay.issueId, scope.user.id);
     }
     await requireBoardColumn(db, id, input.status);
     if (assigneeId) await requireAssignee(db, id, assigneeId);
@@ -999,11 +1205,23 @@ export class Work {
         sql`SELECT
           (SELECT count(*)::int FROM issues child WHERE child.project_id = ${id} AND child.parent_id = i.id) AS count
           FROM issues i WHERE i.id = ${input.parentId} AND i.project_id = ${id}
-            AND i.parent_id IS NULL AND i.archived_at IS NULL`,
+            AND i.parent_id IS NULL AND i.archived_at IS NULL AND ${issueVisible(scope.user.id)}`,
       );
       if (!parent) throw notFound();
       if (parent.count >= 100)
         throw conflict("An issue can have at most 100 subtasks.");
+      if (
+        assigneeId &&
+        !(await one(
+          db,
+          sql`SELECT i.id FROM issues i WHERE i.id = ${input.parentId} AND ${issueVisible(assigneeId)}`,
+        ))
+      )
+        throw new ApiError(
+          "INVALID_ASSIGNEE",
+          "Choose an assignee who can read this issue.",
+          400,
+        );
     }
     const inserted = await one<{ id: string }>(
       db,
@@ -1019,10 +1237,25 @@ export class Work {
         ) c RETURNING id`,
     );
     if (!inserted) throw new Error("Project scaffolding is incomplete.");
+    if (restrictToCreator) {
+      await db.execute(
+        sql`UPDATE issues SET restricted = true WHERE id = ${inserted.id}`,
+      );
+      await db.execute(sql`INSERT INTO issue_readers (issue_id, project_id, user_id)
+        VALUES (${inserted.id}, ${id}, ${scope.user.id})`);
+    }
+    if (sourceId) {
+      await db.execute(sql`UPDATE issues SET restricted = true WHERE id = ${inserted.id}
+        AND EXISTS (SELECT 1 FROM issues i WHERE i.id = ${sourceId} AND ${issueRestricted})`);
+      await db.execute(sql`INSERT INTO issue_readers (issue_id, project_id, user_id)
+        SELECT ${inserted.id}, ${id}, r.user_id FROM issues i JOIN issue_readers r ON r.issue_id = coalesce(i.parent_id, i.id)
+        WHERE i.id = ${sourceId} AND ${issueRestricted}`);
+    }
     await db.execute(sql`INSERT INTO issue_creations (user_id, project_id, idempotency_key, request_digest, issue_id)
         VALUES (${scope.user.id}, ${id}, ${key}, ${requestDigest}, ${inserted.id})`);
     await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version)
         VALUES (${inserted.id}, ${scope.user.id}, ${sourceId ? "issue.clone" : "issue.create"}, 1)`);
+    if (assigneeId) await notifyAssignee(db, inserted.id, 1, scope.user.id);
     if (sourceId && hasProjectPermission(project, "checklists")) {
       await db.execute(sql`WITH copied AS (
           SELECT id AS source_id, gen_random_uuid() AS id, name, created_at
@@ -1037,10 +1270,10 @@ export class Work {
     }
     await runIssueAutomation(
       db,
-      await getIssue(db, inserted.id),
+      await getIssue(db, inserted.id, scope.user.id),
       "issue.created",
     );
-    return getIssue(db, inserted.id);
+    return getIssue(db, inserted.id, scope.user.id);
   }
 
   async setIssueArchived(
@@ -1055,13 +1288,13 @@ export class Work {
       scope.user,
       true,
       async (db, project) => {
+        const issue = await getIssue(db, id, scope.user.id);
         if (!hasProjectPermission(project, "issues")) throw forbidden();
-        const issue = await getIssue(db, id);
         requireCurrentVersion(issue, version);
         if (archived === Boolean(issue.archivedAt)) return issue;
         await validateArchive(db, issue, archived);
         await applyArchive(db, issue, scope.user, archived);
-        return getIssue(db, id);
+        return getIssue(db, id, scope.user.id);
       },
     );
   }
@@ -1078,14 +1311,14 @@ export class Work {
       scope.user,
       true,
       async (db, project) => {
+        const current = await getIssue(db, id, scope.user.id);
         if (!hasProjectPermission(project, "issues")) throw forbidden();
-        const current = await getIssue(db, id);
         requireCurrentVersion(current, version);
         await validateEdit(db, current, change);
         if ("status" in change && current.status === change.status)
           return current;
         await applyEdit(db, current, scope.user, change);
-        return getIssue(db, id);
+        return getIssue(db, id, scope.user.id);
       },
     );
   }
@@ -1117,7 +1350,27 @@ export class Work {
               throw conflict(
                 "That request key was already used for a different bulk action.",
               );
-            return previous.results;
+            const visible = await rows<{ id: string }>(
+              db,
+              sql`SELECT i.id FROM issues i
+              WHERE i.project_id = ${projectId} AND ${issueVisible(scope.user.id)}
+              AND i.id IN (${sql.join(
+                input.items.map(({ id }) => sql`${id}`),
+                sql`, `,
+              )})`,
+            );
+            const ids = new Set(visible.map(({ id }) => id));
+            const hidden = notFound();
+            return previous.results.map((result): IssueBulkResult =>
+              ids.has(result.id)
+                ? result
+                : {
+                    id: result.id,
+                    outcome: "blocked",
+                    code: hidden.code,
+                    message: hidden.message,
+                  },
+            );
           }
         }
 
@@ -1125,7 +1378,7 @@ export class Work {
         const currentIssues = await rows<Issue>(
           db,
           sql`SELECT ${issueColumns} ${issueSource}
-        WHERE i.project_id = ${projectId} AND i.id IN (${sql.join(
+        WHERE i.project_id = ${projectId} AND ${issueVisible(scope.user.id)} AND i.id IN (${sql.join(
           items.map(({ id }) => sql`${id}`),
           sql`, `,
         )})`,

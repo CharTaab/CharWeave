@@ -1274,6 +1274,25 @@ a {
   gap: var(--space-1);
   margin-block-end: var(--space-3);
 }
+.report-chart {
+  margin: 0;
+  color: var(--cw-text-muted);
+  font-size: var(--cw-text-xs);
+}
+.report-chart canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 160px;
+}
+.report-info {
+  color: var(--cw-info);
+}
+.report-success {
+  color: var(--cw-success);
+}
+.report-warning {
+  color: var(--cw-warning);
+}
 .calendar-weekday {
   font-weight: 650;
   padding: var(--space-2);

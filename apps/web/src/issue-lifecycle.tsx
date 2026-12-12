@@ -8,6 +8,7 @@ const eventLabels: Record<string, string> = {
   "issue.create": "Created the issue",
   "issue.clone": "Duplicated the issue",
   "issue.edit": "Edited the issue",
+  "issue.access": "Changed issue access",
   "issue.transition": "Changed status",
   "issue.sprint": "Changed sprint",
   "issue.automation": "Ran automation",

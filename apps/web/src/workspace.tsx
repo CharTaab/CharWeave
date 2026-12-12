@@ -34,6 +34,7 @@ import { hasProjectPermission } from "@charweave/contracts";
 import { Administration, Members } from "./administration";
 import { api, RequestError, sessionKey } from "./api";
 import { McpConnections } from "./mcp-connections";
+import { Inbox } from "./notifications";
 import { Issues } from "./issues";
 import { Automation, Sprints } from "./project-features";
 import { SavedViews } from "./saved-views";
@@ -77,6 +78,7 @@ function WorkspaceShell({
     | "savedViews"
     | "password"
     | "mfa"
+    | "inbox"
   >();
   const [creatingIssue, setCreatingIssue] = useState<BoardStatus>();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -95,6 +97,11 @@ function WorkspaceShell({
   };
   const client = useQueryClient();
   const userId = session.user.id;
+  const unread = useQuery({
+    queryKey: ["notifications", userId, "unread"],
+    queryFn: () => api<boolean>("/notifications/unread"),
+    refetchInterval: 30000,
+  });
   const workspacesKey = ["workspaces", userId];
   const workspaces = useQuery({
     queryKey: workspacesKey,
@@ -382,6 +389,20 @@ function WorkspaceShell({
               <div className="profile-menu">
                 <strong>{session.user.displayName}</strong>
                 <small>@{session.user.username}</small>
+                <button
+                  type="button"
+                  className="utility-link"
+                  onClick={(event) => {
+                    const menu = event.currentTarget.closest("details");
+                    if (menu) {
+                      menu.open = false;
+                      menu.querySelector("summary")?.focus();
+                    }
+                    setDialog("inbox");
+                  }}
+                >
+                  Notifications{unread.data ? " · Unread" : ""}
+                </button>
                 <button
                   className="utility-link"
                   onClick={(event) => {
@@ -713,6 +734,15 @@ function WorkspaceShell({
             </Field>
           </AsyncForm>
         </Dialog>
+      )}
+      {dialog === "inbox" && (
+        <Inbox
+          session={session}
+          close={close}
+          open={(item) =>
+            moveTo({ project: item.projectId, issue: item.issueId })
+          }
+        />
       )}
       {dialog === "workspaceMembers" && workspace && (
         <Members location={workspace} session={session} close={close} />

@@ -23,6 +23,9 @@ import type {
 import { audit } from "./accounts.js";
 import { ApiError, conflict, forbidden, notFound } from "./http.js";
 import { requireBoardColumn, Work } from "./work.js";
+import { issueVisible } from "./issue-access.js";
+import { notifySprint } from "./notifications.js";
+import { agileReport } from "./agile-reports.js";
 
 const sprintFields = sql`id, name, goal, start_date::text AS "startDate", end_date::text AS "endDate",
   state, started_at AS "startedAt", closed_at AS "closedAt", close_reason AS "closeReason"`;
@@ -450,9 +453,21 @@ export class ProjectFeatures {
       await findSprint(db, projectId, sprintId);
       return rows<SprintHistory>(
         db,
-        sql`SELECT id::text, event, issues, created_at AS "createdAt"
-        FROM sprint_history WHERE sprint_id = ${sprintId} ORDER BY id DESC LIMIT 100`,
+        sql`SELECT h.id::text, h.event, h.created_at AS "createdAt", coalesce((
+          SELECT jsonb_agg(snapshot.value ORDER BY snapshot.ordinality)
+          FROM jsonb_array_elements(h.issues) WITH ORDINALITY AS snapshot
+          JOIN issues i ON i.id = (snapshot.value->>'id')::uuid AND i.project_id = ${projectId}
+          WHERE ${issueVisible(user.id)}
+        ), '[]'::jsonb) AS issues FROM sprint_history h
+        WHERE h.sprint_id = ${sprintId} ORDER BY h.id DESC LIMIT 100`,
       );
+    });
+  }
+
+  report(projectId: string, user: User, sprintId?: string) {
+    return this.work.withProject(projectId, user, false, (db, project) => {
+      requirePermission(project, "reports");
+      return agileReport(db, project.id, user.id, sprintId);
     });
   }
 
@@ -486,6 +501,7 @@ export class ProjectFeatures {
           'id', i.id, 'key', p.key || '-' || i.number, 'title', i.title, 'done', b.category = 'done') ORDER BY i.number), '[]'::jsonb)
         FROM issues i JOIN projects p ON p.id = i.project_id JOIN board_columns b ON b.project_id = i.project_id AND b.id = i.status
         WHERE ${scope}`);
+      await notifySprint(db, sprintId, state, user.id);
       if (state !== "active") {
         await db.execute(sql`WITH moved AS (
           UPDATE issues i SET sprint_id = NULL, version = version + 1, updated_at = now()
@@ -626,7 +642,8 @@ export class ProjectFeatures {
         db,
         sql`SELECT r.id::text, r.rule_name AS "ruleName", p.key || '-' || i.number AS "issueKey",
         r.outcome, r.created_at AS "createdAt" FROM automation_runs r JOIN projects p ON p.id = r.project_id
-        JOIN issues i ON i.id = r.issue_id WHERE r.project_id = ${projectId} ORDER BY r.id DESC LIMIT 100`,
+        JOIN issues i ON i.id = r.issue_id WHERE r.project_id = ${projectId}
+        AND ${issueVisible(user.id)} ORDER BY r.id DESC LIMIT 100`,
       );
     });
   }

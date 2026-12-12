@@ -42,6 +42,8 @@ export const projectPermissions = {
   automation: "Manage automation",
   sharedViews: "Manage shared project views",
   exportIssues: "Export project issues to CSV",
+  importIssues: "Import project issues from CSV",
+  reports: "Read agile reports",
 } as const;
 export type ProjectPermission = keyof typeof projectPermissions;
 const permissionNames = Object.keys(projectPermissions) as ProjectPermission[];
@@ -55,7 +57,8 @@ export function hasProjectPermission(
       ? permission !== "sprints" &&
         permission !== "automation" &&
         permission !== "sharedViews" &&
-        permission !== "exportIssues"
+        permission !== "exportIssues" &&
+        permission !== "importIssues"
       : Boolean(project.permissions?.includes(permission)))
   );
 }
@@ -210,6 +213,97 @@ export const editIssueInput = z
   .refine((value) => Object.keys(value).length > 0);
 export const transitionInput = z.strictObject({ status: statusId });
 export const issueArchiveInput = z.strictObject({ archived: z.boolean() });
+export const issueAccessInput = z
+  .strictObject({
+    restricted: z.boolean(),
+    readers: z
+      .array(uuid)
+      .max(100)
+      .transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))]),
+  })
+  .refine(({ restricted, readers }) =>
+    restricted ? readers.length > 0 : readers.length === 0,
+  );
+export type IssueAccessInput = z.infer<typeof issueAccessInput>;
+export type IssueAccess = IssueAccessInput & {
+  members: (IssueAssignee & { username: string })[];
+};
+export const csvImportLimit = 24000;
+export const csvImportInput = z
+  .strictObject({
+    csv: z.string().min(1).max(csvImportLimit),
+    commit: z.boolean(),
+    approved: z.array(z.number().int().min(2).max(101)).max(100).optional(),
+  })
+  .refine(({ commit, approved }) =>
+    commit ? Boolean(approved?.length) : approved === undefined,
+  );
+export type CsvImportRow = {
+  row: number;
+  title: string;
+  status: "ready" | "invalid" | "existing" | "imported";
+  message?: string;
+};
+export type CsvImportResult = { rows: CsvImportRow[]; ignored: string[] };
+export const agileReportQuery = z.strictObject({ sprint: uuid.optional() });
+export type FlowDay = {
+  day: string;
+  todo: number;
+  inProgress: number;
+  done: number;
+};
+export type SprintVelocity = {
+  id: string;
+  name: string;
+  committed: number;
+  finished: number;
+};
+export type AgileReport = {
+  trackingSince: string;
+  flow: FlowDay[];
+  velocity: SprintVelocity[];
+  cycleTime: { samples: number; medianHours: number | null };
+  sprint: {
+    id: string;
+    name: string;
+    committed: number;
+    finished: number;
+    flow: FlowDay[];
+  } | null;
+};
+export const notificationKind = z.enum([
+  "assignment",
+  "mention",
+  "due",
+  "sprint",
+]);
+export type NotificationKind = z.infer<typeof notificationKind>;
+export const notificationPreferencesInput = z.strictObject({
+  disabled: z
+    .array(notificationKind)
+    .max(notificationKind.options.length)
+    .transform((items) => [...new Set(items)]),
+});
+export const notificationId = z
+  .string()
+  .regex(/^[1-9][0-9]{0,18}$/)
+  .refine(
+    (value) =>
+      /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n,
+  );
+export const notificationQuery = z.strictObject({
+  cursor: notificationId.optional(),
+});
+export type IssueNotification = {
+  id: string;
+  kind: NotificationKind;
+  projectId: string;
+  issueId: string;
+  key: string;
+  title: string;
+  readAt: string | null;
+  createdAt: string;
+};
 export const maxBulkIssues = 50;
 export const issueBulkInput = z.strictObject({
   items: z
@@ -397,6 +491,7 @@ export type Project = {
 export type Issue = {
   id: string;
   projectId: string;
+  restricted: boolean;
   key: string;
   number: number;
   title: string;

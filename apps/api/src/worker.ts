@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { writeFile, rename } from "node:fs/promises";
 import { checkSchema, connect, sql } from "@charweave/db";
+import { notifyDueIssues } from "./notifications.js";
 
 const abort = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"])
@@ -21,6 +22,7 @@ try {
         SELECT user_id, project_id, idempotency_key FROM issue_creations
         WHERE expires_at <= now() ORDER BY expires_at LIMIT 500
       )`);
+      await notifyDueIssues(connection.db);
       await writeFile("/tmp/cw-heartbeat-next", String(Date.now()), {
         mode: 0o600,
       });

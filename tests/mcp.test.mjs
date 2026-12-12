@@ -33,7 +33,10 @@ test("MCP connections enforce selected actions, current roles, project scope, an
   };
   const post = (actor, path, body) =>
     actor.request(path, { method: "POST", body });
-  expectStatus(await post(owner, "/auth/login", admin), 200);
+  const ownerSession = expectStatus(
+    await post(owner, "/auth/login", admin),
+    200,
+  );
   const account = expectStatus(
     await post(owner, "/admin/users", identity),
     201,
@@ -255,6 +258,35 @@ test("MCP connections enforce selected actions, current roles, project scope, an
   assert.equal(
     (await call("add_board_column", { name: "Should fail" })).isError,
     true,
+  );
+  const secret = expectStatus(
+    await owner.request(`/projects/${project.id}/issues`, {
+      method: "POST",
+      headers: { "idempotency-key": `restricted-${uid}` },
+      body: { title: "Hidden from MCP" },
+    }),
+    201,
+  );
+  assert.equal(
+    (await call("get_issue", { issueId: secret.id })).isError,
+    undefined,
+  );
+  expectStatus(
+    await owner.request(`/issues/${secret.id}/access`, {
+      method: "PATCH",
+      headers: { "if-match": `"${secret.version}"` },
+      body: {
+        password: admin.password,
+        access: { restricted: true, readers: [ownerSession.user.id] },
+      },
+    }),
+    200,
+  );
+  assert.equal((await call("get_issue", { issueId: secret.id })).isError, true);
+  assert.equal(
+    (await call("list_issues", { q: "Hidden from MCP" })).structuredContent.data
+      .items.length,
+    0,
   );
 
   const narrowed = expectStatus(

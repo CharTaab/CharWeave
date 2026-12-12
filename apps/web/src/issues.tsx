@@ -56,6 +56,8 @@ import type {
 } from "@charweave/contracts";
 import { api, download, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
+import { IssueAccessEditor } from "./issue-access";
+import { CsvImport } from "./csv-import";
 import { BulkIssueDialog } from "./issue-bulk";
 import { IssueActivityLog, IssueLifecycleActions } from "./issue-lifecycle";
 import {
@@ -411,7 +413,11 @@ function NewIssue({
             method: "POST",
             csrf: session.csrfToken,
             headers: { "Idempotency-Key": idempotencyKey },
-            body: { ...issueFields(form), status: field(form, "status") },
+            body: {
+              ...issueFields(form),
+              status: field(form, "status"),
+              restrictToMe: form.has("restrictToMe") || undefined,
+            },
           });
           onCreated(result);
         }}
@@ -426,6 +432,12 @@ function NewIssue({
             ))}
           </select>
         </Field>
+        {project.role === "admin" && (
+          <label>
+            <input type="checkbox" name="restrictToMe" /> Restrict this issue to
+            me
+          </label>
+        )}
       </AsyncForm>
     </Dialog>
   );
@@ -523,6 +535,7 @@ function IssueDetail({
   onOpen: (issueId: string) => void;
 }) {
   const [editingVersion, setEditingVersion] = useState<number>();
+  const [editingAccess, setEditingAccess] = useState(false);
   const query = useQuery({
     queryKey: ["issue", session.user.id, project.id, issueId],
     queryFn: async () => {
@@ -545,7 +558,14 @@ function IssueDetail({
       <ErrorNote error={query.error} />
       {!query.isError && issue && (
         <>
-          {editingVersion && canEdit ? (
+          {editingAccess && canEdit && project.role === "admin" ? (
+            <IssueAccessEditor
+              issue={issue}
+              session={session}
+              close={() => setEditingAccess(false)}
+              save={onChange}
+            />
+          ) : editingVersion && canEdit ? (
             <AsyncForm
               submitLabel="Save changes"
               cancel={() => setEditingVersion(undefined)}
@@ -577,6 +597,9 @@ function IssueDetail({
               <div className="detail-heading">
                 <span className="type-name">{typeLabels[issue.type]}</span>
                 <h3>{issue.title}</h3>
+                {issue.restricted && (
+                  <span className="account-state">Restricted</span>
+                )}
                 {canEdit && (
                   <button
                     type="button"
@@ -584,6 +607,15 @@ function IssueDetail({
                     onClick={() => setEditingVersion(issue.version)}
                   >
                     Edit issue
+                  </button>
+                )}
+                {canEdit && project.role === "admin" && !issue.parentId && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setEditingAccess(true)}
+                  >
+                    Issue access
                   </button>
                 )}
               </div>
@@ -720,6 +752,7 @@ export function Issues({
     ids: string[];
   }>();
   const [bulk, setBulk] = useState<{ issues: Issue[]; archived: boolean }>();
+  const [importing, setImporting] = useState(false);
   const client = useQueryClient();
   const columnsQuery = useQuery({
     queryKey: ["board-columns", session.user.id, project.id],
@@ -1010,6 +1043,18 @@ export function Issues({
             {exportIssues.isPending ? "Exporting…" : "Export CSV"}
           </button>
         )}
+        {editable &&
+          !archiveView &&
+          !calendarView &&
+          hasProjectPermission(project, "importIssues") && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => setImporting(true)}
+            >
+              Import CSV
+            </button>
+          )}
         {canSelect && (selecting || items.length > 0) && (
           <button
             type="button"
@@ -1394,6 +1439,14 @@ export function Issues({
               ),
             ]);
           }}
+        />
+      )}
+      {importing && (
+        <CsvImport
+          projectId={project.id}
+          session={session}
+          close={() => setImporting(false)}
+          refresh={() => client.invalidateQueries({ queryKey: issuePrefix })}
         />
       )}
     </>

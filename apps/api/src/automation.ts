@@ -2,6 +2,7 @@ import { one, rows, sql } from "@charweave/db";
 import type { Executor } from "@charweave/db";
 import { hasProjectPermission } from "@charweave/contracts";
 import type { AutomationInput, Issue, Project } from "@charweave/contracts";
+import { issueVisible } from "./issue-access.js";
 
 export async function runIssueAutomation(
   db: Executor,
@@ -15,11 +16,12 @@ export async function runIssueAutomation(
     role: Project["role"] | null;
     permissions: Project["permissions"];
     definition: AutomationInput;
+    visible: boolean;
   }>(
     db,
     sql`SELECT r.id, r.owner_id AS "ownerId", u.state = 'active' AND c.temporary_until IS NULL AS active,
-    m.role, cr.permissions, r.definition
-    FROM automation_rules r JOIN users u ON u.id = r.owner_id
+    m.role, cr.permissions, r.definition, ${issueVisible(sql`r.owner_id`)} AS visible
+    FROM automation_rules r JOIN issues i ON i.id = ${issue.id} JOIN users u ON u.id = r.owner_id
     JOIN credentials c ON c.user_id = u.id
     LEFT JOIN project_members m ON m.project_id = r.project_id AND m.user_id = r.owner_id
     LEFT JOIN project_roles cr ON cr.id = m.custom_role_id
@@ -29,6 +31,7 @@ export async function runIssueAutomation(
   for (const rule of rules) {
     const { definition, role, permissions } = rule;
     if (
+      !rule.visible ||
       definition.trigger !== trigger ||
       (definition.issueType && definition.issueType !== issue.type) ||
       (definition.status && definition.status !== issue.status)

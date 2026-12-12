@@ -23,6 +23,7 @@ import { Store } from "./store.js";
 import { Work } from "./work.js";
 import { ProjectFeatures } from "./project-features.js";
 import { ProjectFeaturesController } from "./project-features-controller.js";
+import { Notifications, NotificationsController } from "./notifications.js";
 
 type Failure = { status: number; code: string; message: string };
 function errorResponse(error: unknown, id: string): Failure {
@@ -101,8 +102,9 @@ class Errors implements ExceptionFilter {
     WorkController,
     ProjectFeaturesController,
     McpController,
+    NotificationsController,
   ],
-  providers: [Accounts, Mfa, Store, Work, ProjectFeatures],
+  providers: [Accounts, Mfa, Store, Work, ProjectFeatures, Notifications],
 })
 class AppModule {}
 

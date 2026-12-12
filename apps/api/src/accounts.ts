@@ -219,6 +219,21 @@ export class Accounts {
     }
   }
 
+  async confirmPassword(userId: string, password: string) {
+    const key = `confirm:${userId}`;
+    const credential = await one<{ hash: string }>(
+      this.store.db,
+      sql`SELECT password_hash AS hash FROM credentials WHERE user_id = ${userId}`,
+    );
+    if (!(await this.verifyPassword(key, password, credential?.hash)))
+      throw new ApiError(
+        "INVALID_CREDENTIALS",
+        "The current password is incorrect.",
+        401,
+      );
+    this.attempts.delete(key);
+  }
+
   private async newSession(db: Executor, user: User, mfaEnabled: boolean) {
     const token = randomToken();
     const csrfToken = randomToken();

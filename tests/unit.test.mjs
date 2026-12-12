@@ -49,6 +49,26 @@ test("issue create supplies defaults and rejects invalid dates and unknown field
   );
 });
 
+test("CSV import parses exported keys and rejects malformed or oversized input", async () => {
+  const { parseIssueCsv } = await import("../apps/api/dist/csv-import.js");
+  const columns = [{ id: "todo", name: "To do" }];
+  const parsed = parseIssueCsv(
+    '\uFEFFKey,Title,Status\r\nOLD-1,"Quoted ""title""",To do\r\nOLD-2,Invalid,Unknown',
+    columns,
+  );
+  assert.equal(parsed.rows[0].issue.title, 'Quoted "title"');
+  assert.equal(parsed.rows[0].externalId, "OLD-1");
+  assert.equal(parsed.rows[1].status, "invalid");
+  assert.throws(
+    () => parseIssueCsv('Key,Title\nOLD-1,"Unclosed', columns),
+    /Close the quoted field/,
+  );
+  assert.throws(
+    () => parseIssueCsv("Key,Title\n" + "W".repeat(24000), columns),
+    /24,000 bytes/,
+  );
+});
+
 test("TOTP matches the RFC 6238 SHA-1 test vector at 59 seconds", async () => {
   const { totp } = await import("../apps/api/dist/mfa.js");
   assert.equal(totp(Buffer.from("12345678901234567890"), 1), "287082");

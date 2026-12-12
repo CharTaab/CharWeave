@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
 } from "@nestjs/common";
@@ -13,6 +14,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   attachmentInput,
+  agileReportQuery,
   automationInput,
   checklistInput,
   checklistItemInput,
@@ -310,6 +312,21 @@ export class ProjectFeaturesController {
   ) {
     return this.run(r, true, (user) =>
       this.features.removeAttachment(parse(uuid, id), parse(uuid, file), user),
+    );
+  }
+
+  @Get("projects/:id/reports")
+  report(
+    @Req() r: FastifyRequest,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.run(r, false, (user) =>
+      this.features.report(
+        parse(uuid, id),
+        user,
+        parse(agileReportQuery, query).sprint,
+      ),
     );
   }
 

@@ -80,7 +80,7 @@ After connecting, refresh the client's tools and ask it to list the selected pro
 | Rename board columns          | `rename_board_column`      | Administrator                      |
 | Read project members          | `list_project_members`     | Administrator                      |
 
-Issues and columns must belong to the connection's project. Management of accounts, teams, project grants, credentials, and infrastructure stays in the normal CharWeave interface. Write tools use the same validation and permissions as the web app and create audit entries.
+Issues and columns must belong to the connection's project. Issue restrictions also apply to MCP, so a connection can read or edit restricted issues only while its owner has access and the required action scope. Management of accounts, teams, project grants, credentials, and infrastructure stays in the normal CharWeave interface. Write tools use the same validation and permissions as the web app and create audit entries.
 
 The effective permission set is the intersection of the scopes selected when the connection was created and the user's current project role. A previously granted scope cannot expand a user's role. If a role is reduced, the tool disappears or returns an authorization error on the next request. If a user is suspended, a temporary password is still active, the account revision changes, or the connection expires, the token is rejected.
 

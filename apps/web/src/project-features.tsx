@@ -19,6 +19,7 @@ import type {
   SprintHistory,
 } from "@charweave/contracts";
 import { api } from "./api";
+import { AgileReports } from "./agile-reports";
 import { AsyncForm, Dialog, ErrorNote, Field, field } from "./ui";
 
 type Props = { project: Project; session: Session; close: () => void };
@@ -155,6 +156,7 @@ export function Sprints({
   const [editing, setEditing] = useState<"new" | Sprint>();
   const [historyId, setHistoryId] = useState<string>();
   const [cancelling, setCancelling] = useState<string>();
+  const [showReport, setShowReport] = useState(false);
   const canManage = hasProjectPermission(project, "sprints");
   const current = editing === "new" ? undefined : editing;
   const history = useQuery({
@@ -183,6 +185,15 @@ export function Sprints({
       transition(id, state),
     onSuccess: refresh,
   });
+  if (showReport && hasProjectPermission(project, "reports"))
+    return (
+      <AgileReports
+        project={project}
+        session={session}
+        sprints={query.data ?? []}
+        close={() => setShowReport(false)}
+      />
+    );
   return (
     <Dialog title="Sprints" onClose={close} drawer>
       <div className="feature-actions">
@@ -192,6 +203,15 @@ export function Sprints({
         >
           View backlog
         </button>
+        {hasProjectPermission(project, "reports") && (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => setShowReport(true)}
+          >
+            Agile reports
+          </button>
+        )}
         {canManage && !editing && (
           <button className="button primary" onClick={() => setEditing("new")}>
             New sprint

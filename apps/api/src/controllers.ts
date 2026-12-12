@@ -12,6 +12,7 @@ import {
   Res,
 } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 import type { User } from "@charweave/contracts";
 import {
   accountActionInput,
@@ -20,10 +21,12 @@ import {
   editAccountInput,
   resetAccountInput,
   createIssueInput,
+  csvImportInput,
   editIssueInput,
   issueCommentInput,
   issueActivityQuery,
   issueArchiveInput,
+  issueAccessInput,
   issueBulkInput,
   issueCommentQuery,
   issueExportQuery,
@@ -732,6 +735,27 @@ export class WorkController {
     });
   }
 
+  @Post("projects/:id/issues/import")
+  @HttpCode(200)
+  importIssues(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) => {
+      const { csv, approved } = parse(csvImportInput, body);
+      return respond(
+        request,
+        await this.work.importIssues(
+          parse(uuid, id),
+          { user, requestId: request.id },
+          csv,
+          approved,
+        ),
+      );
+    });
+  }
+
   @Get("projects/:id/issues.csv")
   async exportIssues(
     @Req() request: FastifyRequest,
@@ -765,13 +789,20 @@ export class WorkController {
     return this.accounts.runAs(request, { write: true }, async ({ user }) => {
       const actor = { user, requestId: request.id };
       const key = issueRequestKey(request);
+      const { restrictToMe, ...input } = parse(
+        createIssueInput.extend({
+          restrictToMe: z.boolean().optional(),
+        }),
+        body,
+      );
       return respond(
         request,
         await this.work.createIssue(
           parse(uuid, id),
           actor,
-          parse(createIssueInput, body),
+          input,
           key,
+          restrictToMe,
         ),
       );
     });
@@ -864,6 +895,44 @@ export class WorkController {
     return this.accounts.runAs(request, { write: false }, async ({ user }) => {
       return respond(request, await this.work.issue(parse(uuid, id), user));
     });
+  }
+
+  @Get("issues/:id/access")
+  issueAccess(@Req() request: FastifyRequest, @Param("id") id: string) {
+    return this.accounts.runAs(request, {}, async ({ user }) =>
+      respond(request, await this.work.issueAccess(parse(uuid, id), user)),
+    );
+  }
+
+  @Patch("issues/:id/access")
+  updateIssueAccess(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(
+      request,
+      { write: true, exclusive: true },
+      async ({ user }) => {
+        const { access, password } = parse(
+          z.strictObject({
+            access: issueAccessInput,
+            password: z.string().min(1).max(256),
+          }),
+          body,
+        );
+        return respond(
+          request,
+          await this.work.setIssueAccess(
+            parse(uuid, id),
+            { user, requestId: request.id },
+            version(request),
+            access,
+            () => this.accounts.confirmPassword(user.id, password),
+          ),
+        );
+      },
+    );
   }
 
   @Get("issues/:id/activity")
