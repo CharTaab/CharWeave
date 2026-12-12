@@ -596,3 +596,225 @@ test("issue tools, sprint lifecycle, automation, saved views, and export permiss
   expectStatus(await remove(owner, `${views}/${shared.id}`), 200);
   assert.deepEqual(await listViews(member), []);
 });
+
+test("bulk issue updates preview, apply per-item rules, and safely replay", async () => {
+  enrollTestAdmin();
+  const owner = client();
+  const member = client();
+  const suffix = identifier();
+  const username = `bulk-${suffix}`;
+  const password = testPassword();
+  const post = (who, path, body, key) =>
+    who.request(path, {
+      method: "POST",
+      body,
+      headers: key ? { "Idempotency-Key": key } : undefined,
+    });
+  expectStatus(await post(owner, "/auth/login", admin), 200);
+  const viewer = expectStatus(
+    await post(owner, "/admin/users", {
+      displayName: "Bulk tester",
+      username,
+      email: `${username}@example.test`,
+      password,
+    }),
+    201,
+  );
+  expectStatus(await post(member, "/auth/login", { username, password }), 200);
+  expectStatus(
+    await post(member, "/auth/password/change", {
+      currentPassword: password,
+      newPassword: testPassword(),
+    }),
+    200,
+  );
+  const workspace = expectStatus(
+    await post(owner, "/workspaces", {
+      name: "Bulk test",
+      slug: `bulk-${suffix}`,
+    }),
+    201,
+  );
+  const space = `/workspaces/${workspace.id}`;
+  const project = expectStatus(
+    await post(owner, `${space}/projects`, {
+      name: "Bulk updates",
+      key: "BULK",
+    }),
+    201,
+  );
+  const other = expectStatus(
+    await post(owner, `${space}/projects`, {
+      name: "Separate project",
+      key: "OTHR",
+    }),
+    201,
+  );
+  const path = `/projects/${project.id}`;
+  const endpoint = `${path}/issues/bulk`;
+  const grant = (role) => post(owner, `${path}/members`, { username, role });
+  expectStatus(await post(owner, `${space}/members`, { username }), 201);
+  expectStatus(await grant("viewer"), 201);
+  const newIssue = async (projectId, body) =>
+    expectStatus(
+      await post(owner, `/projects/${projectId}/issues`, body, randomUUID()),
+      201,
+    );
+  const load = async (id) =>
+    expectStatus(await owner.request(`/issues/${id}`), 200);
+  const parent = await newIssue(project.id, { title: "Primary issue" });
+  const child = await newIssue(project.id, {
+    title: "Subtask",
+    parentId: parent.id,
+  });
+  const remote = await newIssue(other.id, { title: "Separate work" });
+  const target = ({ id, version }) => ({ id, version });
+  const select = (items, type, value) => ({
+    items: items.map(target),
+    action: { type, value },
+  });
+  const preview = (body, who = owner) => post(who, `${endpoint}/preview`, body);
+  const apply = (body, who = owner, key = randomUUID()) =>
+    post(who, endpoint, body, key);
+
+  const priority = select(
+    [parent, { ...child, version: child.version + 1 }, remote],
+    "priority",
+    "urgent",
+  );
+  expectStatus(await preview(priority, member), 403);
+  expectStatus(await post(owner, endpoint, priority), 400);
+  expectStatus(
+    await preview({ ...priority, items: [target(parent), target(parent)] }),
+    400,
+  );
+  expectStatus(
+    await owner.request(`${endpoint}/preview`, {
+      method: "POST",
+      body: priority,
+      withCsrf: false,
+    }),
+    403,
+  );
+  const invalid = expectStatus(await preview(priority), 200);
+  assert.deepEqual(
+    invalid.map(({ id, outcome, code }) => [id, outcome, code]),
+    [
+      [parent.id, "ready", undefined],
+      [child.id, "blocked", "STALE_VERSION"],
+      [remote.id, "blocked", "NOT_FOUND"],
+    ],
+  );
+  assert.deepEqual(await load(parent.id), parent);
+  const key = randomUUID();
+  const changed = expectStatus(await apply(priority, owner, key), 200);
+  assert.deepEqual(
+    changed.map(({ outcome }) => outcome),
+    ["updated", "blocked", "blocked"],
+  );
+  const updated = await load(parent.id);
+  assert.equal(updated.priority, "urgent");
+  assert.equal(updated.version, parent.version + 1);
+  assert.deepEqual(await load(remote.id), remote);
+  assert.deepEqual(
+    expectStatus(await apply(priority, owner, key), 200),
+    changed,
+  );
+  expectStatus(
+    await apply(select([updated], "priority", "high"), owner, key),
+    409,
+  );
+  assert.deepEqual(await load(parent.id), updated);
+
+  const role = expectStatus(
+    await post(owner, `${path}/roles`, {
+      name: "Bulk editor",
+      permissions: ["issues"],
+    }),
+    201,
+  );
+  expectStatus(await grant(role.id), 201);
+  const assignment = select([updated], "assignee", viewer.id);
+  assert.equal(
+    expectStatus(await preview(assignment, member), 200)[0].outcome,
+    "ready",
+  );
+  expectStatus(await grant("viewer"), 201);
+  expectStatus(await apply(assignment, member), 403);
+  assert.equal(
+    expectStatus(await preview(assignment), 200)[0].code,
+    "INVALID_ASSIGNEE",
+  );
+  expectStatus(await grant(role.id), 201);
+  assert.equal(
+    expectStatus(await apply(assignment, member), 200)[0].outcome,
+    "updated",
+  );
+  assert.equal((await load(parent.id)).assignee.id, viewer.id);
+  expectStatus(
+    await apply(select([await load(parent.id)], "assignee", null), member),
+    200,
+  );
+  assert.equal((await load(parent.id)).assignee, null);
+
+  const status = select([await load(parent.id), child], "status", "done");
+  expectStatus(
+    await post(owner, `${path}/automation`, {
+      name: "Set completion priority",
+      trigger: "issue.moved",
+      status: "done",
+      action: { type: "priority", value: "low" },
+    }),
+    201,
+  );
+  assert.ok(
+    expectStatus(await apply(status, member), 200).every(
+      ({ outcome }) => outcome === "updated",
+    ),
+  );
+  const completed = await Promise.all([load(parent.id), load(child.id)]);
+  assert.ok(
+    completed.every(
+      (issue) => issue.status === "done" && issue.priority === "low",
+    ),
+  );
+  assert.ok(
+    expectStatus(await preview(select(completed, "status", "done")), 200).every(
+      ({ outcome }) => outcome === "unchanged",
+    ),
+  );
+
+  const [parentDone, childDone] = completed;
+  assert.equal(
+    expectStatus(await preview(select([parentDone], "archive", true)), 200)[0]
+      .code,
+    "CONFLICT",
+  );
+  const archive = select([parentDone, childDone], "archive", true);
+  assert.ok(
+    expectStatus(await preview(archive), 200).every(
+      ({ outcome }) => outcome === "ready",
+    ),
+  );
+  assert.equal((await load(parent.id)).archivedAt, null);
+  assert.ok(
+    expectStatus(await apply(archive), 200).every(
+      ({ outcome }) => outcome === "updated",
+    ),
+  );
+  const archived = await Promise.all([load(child.id), load(parent.id)]);
+  assert.ok(archived.every((issue) => issue.archivedAt));
+  assert.equal(
+    expectStatus(
+      await preview(select(archived.slice(0, 1), "archive", false)),
+      200,
+    )[0].code,
+    "CONFLICT",
+  );
+  assert.ok(
+    expectStatus(await apply(select(archived, "archive", false)), 200).every(
+      ({ outcome }) => outcome === "updated",
+    ),
+  );
+  assert.equal((await load(child.id)).archivedAt, null);
+});

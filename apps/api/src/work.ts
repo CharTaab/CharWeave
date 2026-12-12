@@ -12,6 +12,8 @@ import type {
   Issue,
   IssueActivity,
   IssueAssignee,
+  IssueBulkInput,
+  IssueBulkResult,
   IssueComment,
   IssueQuery,
   Member,
@@ -83,6 +85,7 @@ const assignableMembers = sql`FROM project_members m JOIN users u ON u.id = m.us
     SELECT 1 FROM project_roles r WHERE r.id = m.custom_role_id AND 'issues' = ANY(r.permissions)))`;
 
 type Scope = { user: User; requestId: string };
+type IssueEdit = EditIssue | { status: BoardStatus };
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 
@@ -163,6 +166,94 @@ export async function requireBoardColumn(
       "Choose a status from this project’s board.",
       400,
     );
+}
+
+async function validateArchive(
+  db: Executor,
+  issue: Issue,
+  archived: boolean,
+  planned = new Set<string>(),
+) {
+  if (!archived) {
+    if (
+      issue.parentId &&
+      !planned.has(issue.parentId) &&
+      (await getIssue(db, issue.parentId)).archivedAt
+    )
+      throw conflict("Restore the parent issue first.");
+    return;
+  }
+  if (
+    issue.sprintId &&
+    (await one(
+      db,
+      sql`SELECT id FROM sprints WHERE id = ${issue.sprintId}
+        AND project_id = ${issue.projectId} AND state IN ('draft', 'active')`,
+    ))
+  )
+    throw conflict(
+      "Remove the issue from its open sprint before archiving it.",
+    );
+  if (
+    await one(
+      db,
+      sql`SELECT id FROM issues WHERE project_id = ${issue.projectId} AND parent_id = ${issue.id}
+        AND archived_at IS NULL
+        AND NOT (id = ANY(ARRAY[${sql.join(
+          [...planned].map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )}]::uuid[]))
+        LIMIT 1`,
+    )
+  )
+    throw conflict("Archive the issue's subtasks first.");
+}
+
+async function applyArchive(
+  db: Executor,
+  issue: Issue,
+  user: User,
+  archived: boolean,
+) {
+  await db.execute(sql`UPDATE issues SET archived_at = ${archived ? sql`now()` : sql`NULL`},
+    updated_at = now(), version = version + 1 WHERE id = ${issue.id}`);
+  await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version)
+    VALUES (${issue.id}, ${user.id}, ${archived ? "issue.archive" : "issue.restore"}, ${issue.version + 1})`);
+}
+
+async function validateEdit(db: Executor, current: Issue, change: IssueEdit) {
+  requireActiveIssue(current);
+  if (
+    "assigneeId" in change &&
+    change.assigneeId &&
+    change.assigneeId !== current.assignee?.id
+  )
+    await requireAssignee(db, current.projectId, change.assigneeId);
+  if ("status" in change)
+    await requireBoardColumn(db, current.projectId, change.status);
+}
+
+async function applyEdit(
+  db: Executor,
+  current: Issue,
+  user: User,
+  change: IssueEdit,
+) {
+  const fields = { ...current, ...change };
+  const transition = "status" in change;
+  const assigneeId = "assigneeId" in change ? change.assigneeId : undefined;
+  await db.execute(sql`UPDATE issues SET title = ${fields.title}, description = ${fields.description},
+    priority = ${fields.priority}, type = ${fields.type}, due_date = ${fields.dueDate}, status = ${fields.status},
+    assignee_id = ${assigneeId === undefined ? (current.assignee?.id ?? null) : assigneeId},
+    version = version + 1, updated_at = now() WHERE id = ${current.id}`);
+  const payload = transition
+    ? { from: current.status, to: fields.status }
+    : { fields: Object.keys(change) };
+  await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version, payload)
+    VALUES (${current.id}, ${user.id}, ${transition ? "issue.transition" : "issue.edit"},
+      ${current.version + 1}, ${JSON.stringify(payload)}::jsonb)`);
+  if (transition)
+    await runIssueAutomation(db, await getIssue(db, current.id), "issue.moved");
 }
 
 async function getTeam(db: Executor, workspaceId: string, teamId: string) {
@@ -968,36 +1059,8 @@ export class Work {
         const issue = await getIssue(db, id);
         requireCurrentVersion(issue, version);
         if (archived === Boolean(issue.archivedAt)) return issue;
-        if (archived) {
-          if (
-            issue.sprintId &&
-            (await one(
-              db,
-              sql`SELECT id FROM sprints WHERE id = ${issue.sprintId}
-          AND project_id = ${projectId} AND state IN ('draft', 'active')`,
-            ))
-          )
-            throw conflict(
-              "Remove the issue from its open sprint before archiving it.",
-            );
-          if (
-            await one(
-              db,
-              sql`SELECT id FROM issues WHERE project_id = ${projectId} AND parent_id = ${id}
-          AND archived_at IS NULL LIMIT 1`,
-            )
-          )
-            throw conflict("Archive the issue's subtasks first.");
-        } else if (
-          issue.parentId &&
-          (await getIssue(db, issue.parentId)).archivedAt
-        ) {
-          throw conflict("Restore the parent issue first.");
-        }
-        await db.execute(sql`UPDATE issues SET archived_at = ${archived ? sql`now()` : sql`NULL`},
-        updated_at = now(), version = version + 1 WHERE id = ${id}`);
-        await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version)
-        VALUES (${id}, ${scope.user.id}, ${archived ? "issue.archive" : "issue.restore"}, ${version + 1})`);
+        await validateArchive(db, issue, archived);
+        await applyArchive(db, issue, scope.user, archived);
         return getIssue(db, id);
       },
     );
@@ -1007,7 +1070,7 @@ export class Work {
     id: string,
     scope: Scope,
     version: number,
-    change: EditIssue | { status: BoardStatus },
+    change: IssueEdit,
   ) {
     const projectId = await issueProject(this.store.db, id);
     return this.withProject(
@@ -1018,28 +1081,139 @@ export class Work {
         if (!hasProjectPermission(project, "issues")) throw forbidden();
         const current = await getIssue(db, id);
         requireCurrentVersion(current, version);
-        requireActiveIssue(current);
-        const fields = { ...current, ...change };
-        const transition = "status" in change;
-        const assigneeId =
-          "assigneeId" in change ? change.assigneeId : undefined;
-        if (assigneeId && assigneeId !== current.assignee?.id)
-          await requireAssignee(db, projectId, assigneeId);
-        if (transition) await requireBoardColumn(db, projectId, fields.status);
-        if (transition && current.status === fields.status) return current;
-        await db.execute(sql`UPDATE issues SET title = ${fields.title}, description = ${fields.description},
-        priority = ${fields.priority}, type = ${fields.type}, due_date = ${fields.dueDate}, status = ${fields.status},
-        assignee_id = ${assigneeId === undefined ? (current.assignee?.id ?? null) : assigneeId},
-        version = version + 1, updated_at = now() WHERE id = ${id}`);
-        const payload = transition
-          ? { from: current.status, to: fields.status }
-          : { fields: Object.keys(change) };
-        await db.execute(sql`INSERT INTO domain_events (issue_id, user_id, type, version, payload)
-        VALUES (${id}, ${scope.user.id}, ${transition ? "issue.transition" : "issue.edit"}, ${version + 1}, ${JSON.stringify(payload)}::jsonb)`);
-        const updated = await getIssue(db, id);
-        if (!transition) return updated;
-        await runIssueAutomation(db, updated, "issue.moved");
+        await validateEdit(db, current, change);
+        if ("status" in change && current.status === change.status)
+          return current;
+        await applyEdit(db, current, scope.user, change);
         return getIssue(db, id);
+      },
+    );
+  }
+
+  bulkIssues(
+    projectId: string,
+    scope: Scope,
+    input: IssueBulkInput,
+    key?: string,
+  ) {
+    return this.withProject(
+      projectId,
+      scope.user,
+      Boolean(key),
+      async (db, project) => {
+        if (!hasProjectPermission(project, "issues")) throw forbidden();
+        const request = sql`project_id = ${projectId} AND user_id = ${scope.user.id} AND idempotency_key = ${key ?? ""}`;
+        const signature = digest(input);
+        if (key) {
+          const previous = await one<{
+            signature: string;
+            results: IssueBulkResult[];
+          }>(
+            db,
+            sql`SELECT request_digest AS signature, results FROM issue_bulk_requests WHERE ${request}`,
+          );
+          if (previous) {
+            if (previous.signature !== signature)
+              throw conflict(
+                "That request key was already used for a different bulk action.",
+              );
+            return previous.results;
+          }
+        }
+
+        const { action, items } = input;
+        const currentIssues = await rows<Issue>(
+          db,
+          sql`SELECT ${issueColumns} ${issueSource}
+        WHERE i.project_id = ${projectId} AND i.id IN (${sql.join(
+          items.map(({ id }) => sql`${id}`),
+          sql`, `,
+        )})`,
+        );
+        const currentById = new Map(
+          currentIssues.map((issue) => [issue.id, issue]),
+        );
+        const archived = action.type === "archive" ? action.value : undefined;
+        const change: IssueEdit | undefined =
+          action.type === "status"
+            ? { status: action.value }
+            : action.type === "priority"
+              ? { priority: action.value }
+              : action.type === "assignee"
+                ? { assigneeId: action.value }
+                : undefined;
+        const targets = items.map((item) => ({
+          ...item,
+          issue: currentById.get(item.id),
+        }));
+        if (archived !== undefined) {
+          // The current issue hierarchy allows only parents and their direct subtasks.
+          const order = archived ? -1 : 1;
+          targets.sort(
+            (a, b) =>
+              order *
+              (Number(Boolean(a.issue?.parentId)) -
+                Number(Boolean(b.issue?.parentId))),
+          );
+        }
+        const plan = new Map<string, Issue>();
+        const results = new Map<string, IssueBulkResult>();
+        for (const { id, version, issue } of targets) {
+          try {
+            if (!issue) throw notFound();
+            requireCurrentVersion(issue, version);
+            let unchanged;
+            if (change) {
+              await validateEdit(db, issue, change);
+              unchanged =
+                action.type === "status"
+                  ? issue.status === action.value
+                  : action.type === "priority"
+                    ? issue.priority === action.value
+                    : (issue.assignee?.id ?? null) === action.value;
+            } else {
+              unchanged = Boolean(issue.archivedAt) === archived;
+              if (!unchanged)
+                await validateArchive(
+                  db,
+                  issue,
+                  archived!,
+                  new Set(plan.keys()),
+                );
+            }
+            if (!unchanged) plan.set(id, issue);
+            results.set(id, {
+              id,
+              outcome: unchanged ? "unchanged" : key ? "updated" : "ready",
+            });
+          } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            results.set(id, {
+              id,
+              outcome: "blocked",
+              code: error.code,
+              message: error.message,
+            });
+          }
+        }
+        const orderedResults = items.map(({ id }) => results.get(id)!);
+        if (key) {
+          for (const issue of plan.values()) {
+            if (change) await applyEdit(db, issue, scope.user, change);
+            else await applyArchive(db, issue, scope.user, archived!);
+          }
+          await db.execute(sql`INSERT INTO issue_bulk_requests (project_id, user_id, idempotency_key, request_digest, results)
+          VALUES (${projectId}, ${scope.user.id}, ${key}, ${signature}, ${JSON.stringify(orderedResults)}::jsonb)`);
+          if (plan.size)
+            await audit(
+              db,
+              "project.issues_bulk",
+              projectId,
+              scope.user.id,
+              scope.requestId,
+            );
+        }
+        return orderedResults;
       },
     );
   }

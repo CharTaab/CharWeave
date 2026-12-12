@@ -70,6 +70,8 @@ Open an issue to see **Issue activity**, or use **Duplicate issue** to create a 
 
 Use **Archive issue** to take an issue out of the board, list, and calendar. The archived issue stays available in **Archive**, where editors can restore it. Archive subtasks before their parent, and remove an issue from any open sprint before archiving it.
 
+Use **Select issues** on the board, list, or archive to review up to 50 issues at once. Editors can change status, priority, or assignee, archive issues, or restore them from **Archive**. Preview shows which issues can change and why any are blocked. Confirm applies only the ready issues, and CharWeave checks permissions and issue versions again before saving.
+
 ### Add people and grant access
 
 In **Administration → Accounts → New account**, create a local account and set a temporary password. Enable sign-in immediately or activate the account later from its account page. The user must change the temporary password before accessing work.

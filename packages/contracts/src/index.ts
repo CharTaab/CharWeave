@@ -14,7 +14,12 @@ export const password = z
     (value) => !value.includes("\0"),
     "Use a password without null characters.",
   );
-const title = z.string().trim().min(1).max(180);
+const title = z
+  .string()
+  .trim()
+  .min(1)
+  .max(180)
+  .refine((value) => !value.includes("\0"));
 const slug = z
   .string()
   .trim()
@@ -146,7 +151,12 @@ export const projectInput = z.strictObject({
     .trim()
     .toUpperCase()
     .regex(/^[A-Z][A-Z0-9]{1,9}$/),
-  description: z.string().trim().max(500).default(""),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((value) => !value.includes("\0"))
+    .default(""),
 });
 export const projectMemberInput = z.strictObject({
   username,
@@ -172,7 +182,11 @@ export const renameBoardColumnInput = z.strictObject({
 const issueFields = {
   title,
   assigneeId: uuid.nullable(),
-  description: z.string().trim().max(12000),
+  description: z
+    .string()
+    .trim()
+    .max(12000)
+    .refine((value) => !value.includes("\0")),
   priority,
   type: issueType,
   dueDate: z.iso
@@ -196,6 +210,35 @@ export const editIssueInput = z
   .refine((value) => Object.keys(value).length > 0);
 export const transitionInput = z.strictObject({ status: statusId });
 export const issueArchiveInput = z.strictObject({ archived: z.boolean() });
+export const maxBulkIssues = 50;
+export const issueBulkInput = z.strictObject({
+  items: z
+    .array(
+      z.strictObject({
+        id: uuid.transform((id) => id.toLowerCase()),
+        version: z.number().int().min(1).max(2147483647),
+      }),
+    )
+    .min(1)
+    .max(maxBulkIssues)
+    .refine(
+      (items) => new Set(items.map(({ id }) => id)).size === items.length,
+    ),
+  action: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("status"), value: statusId }),
+    z.strictObject({ type: z.literal("priority"), value: priority }),
+    z.strictObject({
+      type: z.literal("assignee"),
+      value: issueFields.assigneeId,
+    }),
+    z.strictObject({ type: z.literal("archive"), value: z.boolean() }),
+  ]),
+});
+export type IssueBulkInput = z.infer<typeof issueBulkInput>;
+export type IssueBulkResult = { id: string } & (
+  | { outcome: "ready" | "updated" | "unchanged" }
+  | { outcome: "blocked"; code: string; message: string }
+);
 const dueDateFilter = issueFields.dueDate.unwrap().optional();
 const issueFilter = z.strictObject({
   q: z

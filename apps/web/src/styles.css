@@ -1003,6 +1003,9 @@ a {
 .issue-table td:last-child {
   white-space: nowrap;
 }
+.issue-select {
+  margin-inline-end: var(--space-2);
+}
 .issue-table tbody tr:hover {
   background: var(--cw-surface-raised);
 }

@@ -24,6 +24,7 @@ import {
   issueCommentInput,
   issueActivityQuery,
   issueArchiveInput,
+  issueBulkInput,
   issueCommentQuery,
   issueExportQuery,
   issueQuery,
@@ -70,7 +71,7 @@ function issueRequestKey(request: FastifyRequest) {
   if (typeof key !== "string" || !/^[\w.-]{1,100}$/.test(key))
     throw new ApiError(
       "INVALID_REQUEST_KEY",
-      "Send an Idempotency-Key for this issue.",
+      "Send an Idempotency-Key for this request.",
       400,
     );
   return key;
@@ -774,6 +775,45 @@ export class WorkController {
         ),
       );
     });
+  }
+
+  @Post("projects/:id/issues/bulk/preview")
+  @HttpCode(200)
+  bulkIssuePreview(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) =>
+      respond(
+        request,
+        await this.work.bulkIssues(
+          parse(uuid, id),
+          { user, requestId: request.id },
+          parse(issueBulkInput, body),
+        ),
+      ),
+    );
+  }
+
+  @Post("projects/:id/issues/bulk")
+  @HttpCode(200)
+  bulkIssues(
+    @Req() request: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.accounts.runAs(request, { write: true }, async ({ user }) =>
+      respond(
+        request,
+        await this.work.bulkIssues(
+          parse(uuid, id),
+          { user, requestId: request.id },
+          parse(issueBulkInput, body),
+          issueRequestKey(request),
+        ),
+      ),
+    );
   }
 
   @Get("projects/:id/issue-assignees")

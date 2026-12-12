@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -36,6 +36,7 @@ import {
 import {
   issueTypes,
   issueGrouping,
+  maxBulkIssues,
   hasProjectPermission,
   priorities,
   priorityLabels,
@@ -55,6 +56,7 @@ import type {
 } from "@charweave/contracts";
 import { api, download, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
+import { BulkIssueDialog } from "./issue-bulk";
 import { IssueActivityLog, IssueLifecycleActions } from "./issue-lifecycle";
 import {
   calendarDates,
@@ -199,6 +201,7 @@ function IssueCard({
   onDragEnd,
   columns,
   onMove,
+  selection,
 }: {
   item: Issue;
   onOpen: () => void;
@@ -206,6 +209,7 @@ function IssueCard({
   onDragEnd: () => void;
   columns: BoardColumn[];
   onMove?: (status: BoardStatus) => void;
+  selection?: ReactNode;
 }) {
   const Type = typeIcons[item.type];
   return (
@@ -216,6 +220,7 @@ function IssueCard({
       onDragEnd={onDragEnd}
     >
       <div className="card-top">
+        {selection}
         <span className="issue-key">
           <Type aria-label={typeLabels[item.type]} size={15} />
           <bdi>{item.key}</bdi>
@@ -706,6 +711,11 @@ export function Issues({
   const [dragging, setDragging] = useState<Issue>();
   const [dropAt, setDropAt] = useState<BoardStatus>();
   const [columnEditor, setColumnEditor] = useState<BoardColumn | "new">();
+  const [selection, setSelection] = useState<{
+    scope: string;
+    ids: string[];
+  }>();
+  const [bulk, setBulk] = useState<{ issues: Issue[]; archived: boolean }>();
   const client = useQueryClient();
   const columnsQuery = useQuery({
     queryKey: ["board-columns", session.user.id, project.id],
@@ -775,6 +785,11 @@ export function Issues({
     query.error instanceof RequestError &&
     [401, 403, 404].includes(query.error.status);
   const editable = hasProjectPermission(project, "issues");
+  const selectionScope = `${search.view ?? "board"}?${params}`;
+  const canSelect = editable && !calendarView && !accessDenied;
+  const selecting = canSelect && selection?.scope === selectionScope;
+  const selectedIds = new Set(selecting ? selection.ids : []);
+  const selectedIssues = items.filter((item) => selectedIds.has(item.id));
   const issueKey = (id: string) => ["issue", session.user.id, project.id, id];
   const save = (item: Issue) => {
     client.setQueryData(issueKey(item.id), item);
@@ -835,6 +850,29 @@ export function Issues({
   function transition(issue: Issue, to: BoardStatus) {
     if (editable && !move.isPending && issue.status !== to)
       move.mutate({ issue, to });
+  }
+
+  function selectionControl(item: Issue) {
+    if (!selecting) return null;
+    const checked = selectedIds.has(item.id);
+    return (
+      <input
+        type="checkbox"
+        className="issue-select"
+        aria-label={`Select ${item.key}`}
+        checked={checked}
+        disabled={!checked && selectedIssues.length >= maxBulkIssues}
+        onChange={(event) => {
+          const ids = selectedIssues.map(({ id }) => id);
+          setSelection({
+            scope: selectionScope,
+            ids: event.target.checked
+              ? [...ids, item.id]
+              : ids.filter((id) => id !== item.id),
+          });
+        }}
+      />
+    );
   }
 
   return (
@@ -968,6 +1006,31 @@ export function Issues({
             {exportIssues.isPending ? "Exporting…" : "Export CSV"}
           </button>
         )}
+        {canSelect && (selecting || items.length > 0) && (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() =>
+              setSelection(
+                selecting ? undefined : { scope: selectionScope, ids: [] },
+              )
+            }
+          >
+            {selecting ? "Cancel selection" : "Select issues"}
+          </button>
+        )}
+        {selecting && (
+          <button
+            type="button"
+            className="button primary"
+            disabled={!selectedIssues.length || move.isPending}
+            onClick={() =>
+              setBulk({ issues: selectedIssues, archived: archiveView })
+            }
+          >
+            Review selection ({selectedIssues.length}/{maxBulkIssues})
+          </button>
+        )}
         {project.role === "admin" && (
           <button
             className="button secondary"
@@ -1052,6 +1115,7 @@ export function Issues({
                   return (
                     <tr role="row" key={item.id}>
                       <DataCell>
+                        {selectionControl(item)}
                         <button
                           type="button"
                           className="table-issue"
@@ -1200,8 +1264,9 @@ export function Issues({
                             key={item.id}
                             item={item}
                             columns={columns}
+                            selection={selectionControl(item)}
                             onMove={
-                              editable && !move.isPending
+                              editable && !move.isPending && !selecting
                                 ? (to) => transition(item, to)
                                 : undefined
                             }
@@ -1211,7 +1276,10 @@ export function Issues({
                             }}
                             onDragEnd={finishDrag}
                             onDragStart={
-                              editable && !move.isPending && !search.status
+                              editable &&
+                              !move.isPending &&
+                              !search.status &&
+                              !selecting
                                 ? (event) => {
                                     setDragging(item);
                                     event.dataTransfer.effectAllowed = "move";
@@ -1304,6 +1372,23 @@ export function Issues({
               queryKey: ["board-columns", session.user.id, project.id],
             });
             setColumnEditor(undefined);
+          }}
+        />
+      )}
+      {bulk && (
+        <BulkIssueDialog
+          {...{ project, session, columns }}
+          issues={bulk.issues}
+          archived={bulk.archived}
+          close={() => setBulk(undefined)}
+          onComplete={async (ids) => {
+            setSelection(undefined);
+            await Promise.all([
+              client.invalidateQueries({ queryKey: issuePrefix }),
+              ...ids.map((id) =>
+                client.invalidateQueries({ queryKey: issueKey(id) }),
+              ),
+            ]);
           }}
         />
       )}

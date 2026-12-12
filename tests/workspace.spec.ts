@@ -403,6 +403,78 @@ test("signed-in users create and move issues across board and list views", async
   await expect(
     page.getByRole("table", { name: "Issues in Unassigned" }),
   ).toBeVisible();
+  const bulk = page.getByRole("dialog", { name: "Bulk issue update" });
+  const reviewBulk = async (...numbers: number[]) => {
+    await page
+      .getByRole("button", { name: "Select issues", exact: true })
+      .click();
+    for (const number of numbers)
+      await page
+        .getByRole("checkbox", { name: `Select ${key}-${number}` })
+        .check();
+    await page
+      .getByRole("button", { name: `Review selection (${numbers.length}/50)` })
+      .click();
+  };
+  const confirmBulk = async (count: number, summary: string) => {
+    await bulk.getByRole("button", { name: "Preview update" }).click();
+    await expect(
+      bulk.getByText(`${count} of ${count} issues ready to update.`),
+    ).toBeVisible();
+    await expect(bulk.getByRole("heading", { name: summary })).toBeVisible();
+    await bulk.getByRole("button", { name: "Confirm update" }).click();
+    await expect(
+      bulk.getByText(`${count} of ${count} issues updated.`),
+    ).toBeVisible();
+    await bulk.getByRole("button", { name: "Done", exact: true }).click();
+  };
+  await reviewBulk(1, 3);
+  await bulk.getByLabel("Action", { exact: true }).selectOption("priority");
+  await bulk.getByLabel("New priority", { exact: true }).selectOption("low");
+  await confirmBulk(2, "Set priority to Low");
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ hasText: `${key}-3` })
+      .getByText("Low", { exact: true }),
+  ).toBeVisible();
+
+  await reviewBulk(3);
+  await bulk.getByLabel("Action", { exact: true }).selectOption("assignee");
+  await bulk
+    .getByLabel("New assignee", { exact: true })
+    .selectOption({ label: admin.username });
+  await confirmBulk(1, `Assign to ${admin.username}`);
+  await expect(
+    page
+      .getByRole("table", { name: `Issues in ${admin.username}` })
+      .getByText(`${key}-3`, { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await reviewBulk(3);
+  await bulk
+    .getByLabel("New status", { exact: true })
+    .selectOption("in_progress");
+  await confirmBulk(1, "Set status to In progress");
+  await expect(
+    page
+      .getByRole("region", { name: "In progress", exact: true })
+      .getByText(`${key}-3`, { exact: true }),
+  ).toBeVisible();
+
+  await reviewBulk(3);
+  await bulk.getByLabel("Action", { exact: true }).selectOption("archive");
+  await confirmBulk(1, "Archive issues");
+  await expect(page.getByText(`${key}-3`, { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await reviewBulk(3);
+  await confirmBulk(1, "Restore issues");
+  await expect(
+    page.getByRole("heading", { name: "No archived issues" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page.getByText(`${key}-3`, { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();

@@ -38,6 +38,11 @@ test("issue create supplies defaults and rejects invalid dates and unknown field
     false,
   );
   assert.equal(editIssueInput.safeParse({ status: "done" }).success, false);
+  assert.equal(createIssueInput.safeParse({ title: "Issue\0" }).success, false);
+  assert.equal(
+    editIssueInput.safeParse({ description: "no\0" }).success,
+    false,
+  );
   assert.equal(
     issueQuery.safeParse({ sort: "title; SELECT 1" }).success,
     false,
