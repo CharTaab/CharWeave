@@ -514,7 +514,7 @@ def fonts_css(prefix="../../fonts-src/"):
             f"@font-face{{font-family:'IBM Plex Mono';src:url('{prefix}IBMPlexMono-Regular.ttf') format('truetype');font-weight:400}}"
             f"@font-face{{font-family:'IBM Plex Mono';src:url('{prefix}IBMPlexMono-Medium.ttf') format('truetype');font-weight:500}}"
             f"@font-face{{font-family:'IBM Plex Mono';src:url('{prefix}IBMPlexMono-SemiBold.ttf') format('truetype');font-weight:600}}"
-            f"@font-face{{font-family:Vazirmatn;src:url('{prefix}Vazirmatn[wght].ttf') format('truetype');font-weight:100 900}}")
+            f"@font-face{{font-family:Estedad;src:url('{prefix}Estedad[wght].ttf') format('truetype');font-weight:100 900}}")
 
 
 def page_html(s):

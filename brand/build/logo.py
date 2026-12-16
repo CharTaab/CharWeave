@@ -133,7 +133,7 @@ def chartaab_symbol():
 
 
 def endorsement(color=INK, size=58):
-    w = Word("Alexandria[wght].ttf", ENDORSE, size, {"wght": 500}, keep_dots=True)
+    w = Word("Estedad[wght].ttf", ENDORSE, size, {"wght": 500}, keep_dots=True)
     sym = size * 1.08
     gap = size * .42
     y = sym / 2 + size * .72 / 2

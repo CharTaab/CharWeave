@@ -49,7 +49,7 @@ async function audit(page: Page, name: string) {
       .toBe(
         mode.colorScheme === "dark" ? "rgb(18, 19, 22)" : "rgb(255, 255, 255)",
       );
-    expect.soft(layout.font, label).toContain("Vazirmatn");
+    expect.soft(layout.font, label).toContain("Estedad");
     if (mode.viewport.width === mobile.width) {
       expect.soft(layout.wideScrollAreas, label).toBe(0);
       if (name === "new-issue") {

@@ -36,7 +36,7 @@ def main():
                                 ("IBMPlexMono-Regular.ttf", "ibm-plex-mono-regular", "IBM Plex Mono Regular", "Issue keys, tokens, commands."),
                                 ("IBMPlexMono-Medium.ttf", "ibm-plex-mono-medium", "IBM Plex Mono Medium", "Issue keys on cards."),
                                 ("IBMPlexMono-SemiBold.ttf", "ibm-plex-mono-semibold", "IBM Plex Mono SemiBold", "Project key chips."),
-                                ("Vazirmatn[wght].ttf", "vazirmatn", "Vazirmatn, variable", "Persian names inside the interface.")]:
+                                ("Estedad[wght].ttf", "estedad", "Estedad, variable", "Persian names inside the interface.")]:
         m.add("fonts", f"fonts-src/{f}", slug, name, desc + " SIL Open Font License.", ["font"])
     m.save()
 

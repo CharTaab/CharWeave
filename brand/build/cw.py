@@ -14,7 +14,8 @@ from pen import n  # noqa: F401
 HERE = pathlib.Path(__file__).parent
 ROOT = HERE.parent
 REPO = ROOT.parent / "repo"
-CHARTAAB = ROOT.parent.parent / "Chartaab" / "brand"
+# Chartaab's own kit, wherever this product's folder sits under Projects
+CHARTAAB = next((p / "Chartaab" / "brand" for p in ROOT.parents if (p / "Chartaab" / "brand").is_dir()), ROOT.parent.parent / "Chartaab" / "brand")
 
 # ---------------------------------------------------------------- colour
 INDIGO = "#2A3A8C"        # the warp: the accent, New issue, in progress. White on it.

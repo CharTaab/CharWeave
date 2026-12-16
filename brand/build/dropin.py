@@ -25,7 +25,7 @@ from outline import shape_d
 SKIP = {"_check", "_frames", "__pycache__", "node_modules", "board-v1"}
 TOK = REPO / "packages" / "ui" / "tokens"
 WEB = REPO / "apps" / "web"
-FONTS = [("IBMPlexSans[wdth,wght].ttf", "IBMPlexSans-Variable.ttf"), ("IBMPlexMono-Regular.ttf", "IBMPlexMono-Regular.ttf"),
+FONTS = [("Estedad[wght].ttf", "Estedad.ttf"), ("Estedad-OFL.txt", "OFL-Estedad.txt"), ("IBMPlexSans[wdth,wght].ttf", "IBMPlexSans-Variable.ttf"), ("IBMPlexMono-Regular.ttf", "IBMPlexMono-Regular.ttf"),
          ("IBMPlexMono-Medium.ttf", "IBMPlexMono-Medium.ttf"), ("IBMPlexMono-SemiBold.ttf", "IBMPlexMono-SemiBold.ttf"),
          ("IBMPlexSans-OFL.txt", "OFL-IBMPlexSans.txt"), ("IBMPlexMono-OFL.txt", "OFL-IBMPlexMono.txt")]
 

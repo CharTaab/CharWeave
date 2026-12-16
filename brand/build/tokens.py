@@ -11,8 +11,8 @@ What changes against Chartaab's snapshot:
   - the accent is the warp's indigo (white on it); in dark mode a light indigo with ink on it
   - "info" is indigo too, so In progress reads as the warp
   - new: --color-accent-hover, --color-selected, --color-weft, --color-weft-text, --color-thread-{todo,progress,review,done}
-  - type: IBM Plex Sans for the interface and titles (Vazirmatn stays in the stack for Persian names, and so the design
-    test, which looks for "Vazirmatn" in --cw-font-body, still passes); IBM Plex Mono for issue keys and codes (--font-mono)
+  - type: IBM Plex Sans for the interface and titles (Estedad follows it in the stack, for Persian names; the design
+    test looks for "Estedad" in --cw-font-body); IBM Plex Mono for issue keys and codes (--font-mono)
   - the canvas stays exactly #ffffff and #121316, as tests/design.spec.ts expects
 """
 from __future__ import annotations
@@ -96,8 +96,8 @@ foundations = {
         "night": {"ground": colour(NIGHT), "raised": colour(NIGHT_SURFACE), "line": colour("#2C2E33"), "text": colour("#F1F1F3"), "muted": colour("#A4A6AD")},
     },
     "font": {
-        "display": {"$type": "fontFamily", "$value": ["IBM Plex Sans", "Vazirmatn", "Tahoma", "sans-serif"], "$description": "Titles, at 600."},
-        "text": {"$type": "fontFamily", "$value": ["IBM Plex Sans", "Vazirmatn", "Tahoma", "sans-serif"], "$description": "The interface. Vazirmatn sets Persian names."},
+        "display": {"$type": "fontFamily", "$value": ["IBM Plex Sans", "Estedad", "Tahoma", "sans-serif"], "$description": "Titles, at 600."},
+        "text": {"$type": "fontFamily", "$value": ["IBM Plex Sans", "Estedad", "Tahoma", "sans-serif"], "$description": "The interface. Estedad sets Persian names."},
         "mono": {"$type": "fontFamily", "$value": ["IBM Plex Mono", "ui-monospace", "Cascadia Mono", "Consolas", "monospace"], "$description": "Issue keys (CP-17), tokens, commands."},
         "weight": {"regular": {"$type": "fontWeight", "$value": 400}, "medium": {"$type": "fontWeight", "$value": 500},
                    "semibold": {"$type": "fontWeight", "$value": 600}, "bold": {"$type": "fontWeight", "$value": 700}},

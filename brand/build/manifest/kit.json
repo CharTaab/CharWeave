@@ -251,9 +251,9 @@
  },
  {
   "collection": "fonts",
-  "file": "fonts-src/Vazirmatn[wght].ttf",
-  "slug": "vazirmatn",
-  "name": "Vazirmatn, variable",
+  "file": "fonts-src/Estedad[wght].ttf",
+  "slug": "estedad",
+  "name": "Estedad, variable",
   "description": "Persian names inside the interface. SIL Open Font License.",
   "tags": [
    "font"

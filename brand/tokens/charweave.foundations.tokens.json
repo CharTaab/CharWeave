@@ -517,7 +517,7 @@
    "$type": "fontFamily",
    "$value": [
     "IBM Plex Sans",
-    "Vazirmatn",
+    "Estedad",
     "Tahoma",
     "sans-serif"
    ],
@@ -527,11 +527,11 @@
    "$type": "fontFamily",
    "$value": [
     "IBM Plex Sans",
-    "Vazirmatn",
+    "Estedad",
     "Tahoma",
     "sans-serif"
    ],
-   "$description": "The interface. Vazirmatn sets Persian names."
+   "$description": "The interface. Estedad sets Persian names."
   },
   "mono": {
    "$type": "fontFamily",

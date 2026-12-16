@@ -6,7 +6,7 @@ section: Foundations
 
 **IBM Plex Mono** sets issue keys (CP-17), tokens and commands, so keys line up down a list and read as codes.
 
-**Vazirmatn** stays in the stack after Plex, so Persian names in the interface set properly. It also keeps the design test passing, since the test looks for Vazirmatn in `--cw-font-body`.
+**Estedad**, Chartaab's own family, follows Plex in the stack and sets Persian names in the interface. The design test looks for it in `--cw-font-body`.
 
 | Use | Size | Weight |
 |---|---|---|
