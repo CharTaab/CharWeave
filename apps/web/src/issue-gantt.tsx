@@ -40,7 +40,10 @@ export function IssueGantt({
       <header className="feature-heading calendar-header">
         <div>
           <h2>{label}</h2>
-          <p>Issues with a start or due date appear on the timeline.</p>
+          <p>
+            Issues with a start or due date appear on the timeline. Scroll
+            horizontally to see the rest of the month.
+          </p>
         </div>
         <div className="feature-actions">
           <button
@@ -92,6 +95,7 @@ export function IssueGantt({
               <div className="gantt-row" key={issue.id}>
                 <button
                   className="gantt-issue"
+                  title={issue.title}
                   onClick={() => onOpen(issue.id)}
                 >
                   <bdi>{issue.key}</bdi>
