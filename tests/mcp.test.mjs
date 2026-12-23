@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -194,28 +195,48 @@ test("MCP connections enforce selected actions, current roles, project scope, an
   );
   assert.deepEqual(
     (await model.listTools()).tools.map(({ name }) => name).sort(),
-    ["create_issue", "edit_issue", "get_issue", "list_issues", "move_issue"],
+    [
+      "create_issue",
+      "create_issues",
+      "edit_issue",
+      "get_issue",
+      "list_issues",
+      "move_issue",
+    ],
   );
 
   const call = (name, args) => model.callTool({ name, arguments: args });
   const result = await call("create_issue", {
-    issue: { title: "Allowed issue" },
+    issue: { title: "Allowed issue", priority: "high" },
     requestKey: uid,
   });
   assert.equal(result.isError, undefined, result.content[0]?.text);
   const issue = result.structuredContent.data;
   assert.equal(issue.projectId, project.id);
+  assert.equal(issue.priority, "high");
   const replay = await call("create_issue", {
-    issue: { title: "Allowed issue" },
+    issue: { title: "Allowed issue", priority: "high" },
     requestKey: uid,
   });
   assert.equal(replay.structuredContent.data.id, issue.id);
   const edited = await call("edit_issue", {
     issueId: issue.id,
     version: issue.version,
-    changes: { title: "Edited through MCP" },
+    changes: { title: "Edited through MCP", priority: "urgent" },
   });
   assert.equal(edited.structuredContent.data.title, "Edited through MCP");
+  assert.equal(edited.structuredContent.data.priority, "urgent");
+  assert.equal(
+    (await call("get_issue", { issueId: issue.id })).structuredContent.data
+      .priority,
+    "urgent",
+  );
+  const stalePriority = await call("edit_issue", {
+    issueId: issue.id,
+    version: issue.version,
+    changes: { priority: "low" },
+  });
+  assert.equal(stalePriority.isError, true);
   const moved = await call("move_issue", {
     issueId: issue.id,
     version: edited.structuredContent.data.version,
@@ -289,6 +310,77 @@ test("MCP connections enforce selected actions, current roles, project scope, an
     0,
   );
 
+  const batch = {
+    requestKey: uid,
+    issues: [
+      { title: "Batch work first", priority: "low" },
+      { title: "Batch work second" },
+      { title: "Batch work third", priority: "urgent" },
+    ],
+  };
+  const [first, retry] = await Promise.all([
+    call("create_issues", batch),
+    call("create_issues", batch),
+  ]);
+  assert.equal(first.isError, undefined, first.content[0]?.text);
+  assert.equal(retry.isError, undefined, retry.content[0]?.text);
+  const created = first.structuredContent.data;
+  assert.deepEqual(retry.structuredContent.data, created);
+  assert.deepEqual(
+    created.map(({ title }) => title),
+    batch.issues.map(({ title }) => title),
+  );
+  assert.deepEqual(
+    created.map(({ priority }) => priority),
+    ["low", "normal", "urgent"],
+  );
+  assert.ok(created.every((item) => item.projectId === project.id));
+  const batchList = await call("list_issues", { q: "Batch work" });
+  assert.equal(batchList.structuredContent.data.items.length, 3);
+  const changedBatch = await call("create_issues", {
+    ...batch,
+    issues: batch.issues.slice(0, 1),
+  });
+  assert.equal(changedBatch.isError, true);
+  assert.match(changedBatch.content[0].text, /already been used/);
+
+  const failedBatch = {
+    requestKey: `invalid-${uid}`,
+    issues: [
+      { title: "Rolled back task" },
+      { title: "Invalid status", status: randomUUID() },
+    ],
+  };
+  const invalid = await call("create_issues", failedBatch);
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.content[0].text, /Issue 2: Choose a status/);
+  assert.equal(
+    (await call("list_issues", { q: "Rolled back task" })).structuredContent
+      .data.items.length,
+    0,
+  );
+  const recovered = await call("create_issues", {
+    ...failedBatch,
+    issues: failedBatch.issues.slice(0, 1),
+  });
+  assert.equal(recovered.isError, undefined, recovered.content[0]?.text);
+  for (const issues of [
+    [],
+    Array.from({ length: 21 }, () => ({ title: "Too many" })),
+    [{ title: "Bad priority", priority: "critical" }],
+  ]) {
+    assert.equal(
+      (await call("create_issues", { issues, requestKey: `limit-${uid}` }))
+        .isError,
+      true,
+    );
+  }
+  const restrictedBatch = await call("create_issues", {
+    requestKey: `hidden-${uid}`,
+    issues: [{ title: "Hidden child", parentId: secret.id }],
+  });
+  assert.equal(restrictedBatch.isError, true);
+
   const narrowed = expectStatus(
     await post(member, "/mcp/connections", {
       ...selected,
@@ -306,6 +398,23 @@ test("MCP connections enforce selected actions, current roles, project scope, an
     new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { Authorization: `Bearer ${narrowed.token}` } },
     }),
+  );
+  assert.deepEqual(
+    (await createOnly.listTools()).tools.map(({ name }) => name).sort(),
+    ["create_issue", "create_issues"],
+  );
+  assert.equal(
+    (
+      await createOnly.callTool({
+        name: "edit_issue",
+        arguments: {
+          issueId: issue.id,
+          version: moved.structuredContent.data.version,
+          changes: { priority: "low" },
+        },
+      })
+    ).isError,
+    true,
   );
   expectStatus(
     await post(owner, `/projects/${project.id}/members`, {
@@ -328,6 +437,7 @@ test("MCP connections enforce selected actions, current roles, project scope, an
     );
   }
   assert.deepEqual((await createOnly.listTools()).tools, []);
+  assert.equal((await call("create_issues", batch)).isError, true);
   assert.deepEqual(
     (await model.listTools()).tools.map(({ name }) => name).sort(),
     ["get_issue", "list_issues"],
@@ -486,8 +596,8 @@ test("MCP connections enforce selected actions, current roles, project scope, an
     }),
   );
   assert.deepEqual(
-    (await customClient.listTools()).tools.map(({ name }) => name),
-    ["create_issue"],
+    (await customClient.listTools()).tools.map(({ name }) => name).sort(),
+    ["create_issue", "create_issues"],
   );
   expectStatus(
     await owner.request(`${rolesUrl}/${customRole.id}`, {

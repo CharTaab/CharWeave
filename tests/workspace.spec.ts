@@ -172,6 +172,19 @@ test("signed-in users create and move issues across board and list views", async
   const card = page
     .getByRole("region", { name: "In progress", exact: true })
     .locator("article");
+  const priorityMenu = card.getByLabel(
+    `Change priority for ${key}-1, current priority High`,
+    { exact: true },
+  );
+  await priorityMenu.press("Enter");
+  await card
+    .getByRole("button", { name: "Urgent", exact: true })
+    .press("Enter");
+  await expect(
+    card.getByLabel(`Change priority for ${key}-1, current priority Urgent`, {
+      exact: true,
+    }),
+  ).toBeFocused();
   await card.dragTo(page.getByRole("region", { name: "Done", exact: true }));
   await expect(
     page
@@ -185,6 +198,11 @@ test("signed-in users create and move issues across board and list views", async
       .getByRole("button", { name: "Ship the workspace foundation" }),
   ).toBeVisible();
   const done = page.getByRole("region", { name: "Done", exact: true });
+  await expect(
+    done.getByLabel(`Change priority for ${key}-1, current priority Urgent`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   const moveMenu = done.getByLabel(`Move ${key}-1`);
   await moveMenu.focus();
   await page.keyboard.press("Enter");

@@ -204,6 +204,9 @@ function IssueCard({
   onDragEnd,
   columns,
   onMove,
+  onPriorityChange,
+  priorityBusy,
+  priorityError,
   selection,
 }: {
   item: Issue;
@@ -212,6 +215,9 @@ function IssueCard({
   onDragEnd: () => void;
   columns: BoardColumn[];
   onMove?: (status: BoardStatus) => void;
+  onPriorityChange?: (priority: Priority) => void;
+  priorityBusy?: boolean;
+  priorityError?: unknown;
   selection?: ReactNode;
 }) {
   const Type = typeIcons[item.type];
@@ -236,7 +242,40 @@ function IssueCard({
         {item.title}
       </button>
       <div className="card-bottom">
-        <PriorityLabel value={item.priority} />
+        {onPriorityChange ? (
+          <details className="card-priority" onKeyDown={dismissDisclosure}>
+            <summary
+              aria-label={`Change priority for ${item.key}, current priority ${priorityLabels[item.priority]}`}
+            >
+              <PriorityLabel value={item.priority} />
+              <ChevronDown size={13} aria-hidden="true" />
+            </summary>
+            <div className="card-destinations">
+              {priorities
+                .filter((value) => value !== item.priority)
+                .map((value) => (
+                  <button
+                    type="button"
+                    className="utility-link"
+                    key={value}
+                    disabled={priorityBusy}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest("details");
+                      if (menu) {
+                        menu.open = false;
+                        menu.querySelector("summary")?.focus();
+                      }
+                      onPriorityChange(value);
+                    }}
+                  >
+                    <PriorityLabel value={value} />
+                  </button>
+                ))}
+            </div>
+          </details>
+        ) : (
+          <PriorityLabel value={item.priority} />
+        )}
         {item.dueDate && (
           <DueDate
             date={item.dueDate}
@@ -246,6 +285,7 @@ function IssueCard({
           />
         )}
       </div>
+      <ErrorNote error={priorityError} />
       {item.assignee && (
         <span className="card-assignee">
           <Avatar name={item.assignee.displayName} />
@@ -879,13 +919,28 @@ export function Issues({
     },
     onSuccess: save,
   });
+  const priorityChange = useMutation({
+    mutationFn: ({ issue, priority }: { issue: Issue; priority: Priority }) =>
+      api<Issue>(`/issues/${issue.id}`, {
+        method: "PATCH",
+        csrf: session.csrfToken,
+        headers: { "If-Match": `"${issue.version}"` },
+        body: { priority },
+      }),
+    onSuccess: save,
+    onError: (_error, { issue }) => {
+      void client.invalidateQueries({ queryKey: issueKey(issue.id) });
+      void client.invalidateQueries({ queryKey: issuePrefix });
+    },
+  });
+  const changingIssue = move.isPending || priorityChange.isPending;
 
   function finishDrag() {
     setDragging(undefined);
     setDropAt(undefined);
   }
   function transition(issue: Issue, to: BoardStatus) {
-    if (editable && !move.isPending && issue.status !== to)
+    if (editable && !changingIssue && issue.status !== to)
       move.mutate({ issue, to });
   }
 
@@ -1072,7 +1127,7 @@ export function Issues({
           <button
             type="button"
             className="button primary"
-            disabled={!selectedIssues.length || move.isPending}
+            disabled={!selectedIssues.length || changingIssue}
             onClick={() =>
               setBulk({ issues: selectedIssues, archived: archiveView })
             }
@@ -1258,7 +1313,7 @@ export function Issues({
                           dragging &&
                           dragging.status !== status.id &&
                           !search.status &&
-                          !move.isPending
+                          !changingIssue
                         ) {
                           event.preventDefault();
                           event.dataTransfer.dropEffect = "move";
@@ -1314,8 +1369,23 @@ export function Issues({
                             item={item}
                             columns={columns}
                             selection={selectionControl(item)}
+                            onPriorityChange={
+                              editable && !selecting
+                                ? (priority) =>
+                                    priorityChange.mutate({
+                                      issue: item,
+                                      priority,
+                                    })
+                                : undefined
+                            }
+                            priorityBusy={changingIssue}
+                            priorityError={
+                              priorityChange.variables?.issue.id === item.id
+                                ? priorityChange.error
+                                : undefined
+                            }
                             onMove={
-                              editable && !move.isPending && !selecting
+                              editable && !changingIssue && !selecting
                                 ? (to) => transition(item, to)
                                 : undefined
                             }
@@ -1326,7 +1396,7 @@ export function Issues({
                             onDragEnd={finishDrag}
                             onDragStart={
                               editable &&
-                              !move.isPending &&
+                              !changingIssue &&
                               !search.status &&
                               !selecting
                                 ? (event) => {
@@ -1373,6 +1443,12 @@ export function Issues({
             {move.data.key} moved to {statusName(move.data.status, columns)}.
           </p>
         )}
+        {priorityChange.isSuccess && (
+          <p className="sr-only" role="status">
+            {priorityChange.data.key} priority set to{" "}
+            {priorityLabels[priorityChange.data.priority]}.
+          </p>
+        )}
       </div>
       {creating && editable && !accessDenied && !archiveView && (
         <NewIssue
@@ -1406,7 +1482,7 @@ export function Issues({
             update({ issue: id });
           }}
           onTransition={transition}
-          busy={move.isPending}
+          busy={changingIssue}
           moveError={move.error}
         />
       )}

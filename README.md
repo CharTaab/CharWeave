@@ -54,6 +54,8 @@ You need Git, Docker Engine or Docker Desktop, and Docker Compose 2.24.4 or late
 5. Open an issue to read its comments. Contributors and administrators can post comments and assign issues to active contributors or administrators in the project.
 6. Switch to **List** for a table view. Use search, filters, and sorting to find issues in the current project. Use **Assigned to me** to show your issues on the board or list.
 
+Select the priority label on a board card to change it directly. You can also set priority when creating or editing an issue, apply it to a selection with **Bulk issue update**, or set it through MCP. [MCP guide](docs/mcp.md)
+
 Open an issue to add **Subtasks**, create **Checklists**, or upload **Attachments**. Subtasks are issues with their own status, priority, and assignee. Attachments accept PNG, JPEG, or UTF-8 text files up to 1 MiB. Uploads are unscanned and open as downloads. Each issue can hold 20 files, and each workspace has a 64 MiB total limit. PostgreSQL stores the files with their issue data, so the existing backup procedure includes them.
 
 Use **Sprints** to plan a time-boxed set of issues. Set a goal and dates, select the sprint from each issue, then start the sprint. Open a sprint to filter the board or list to its issues. Completing a sprint keeps completed issues in the sprint and returns unfinished issues to the backlog. The history records the scope at start and close.

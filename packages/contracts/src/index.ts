@@ -668,7 +668,7 @@ export const mcpScopes = {
   project_read: "Read project details",
   board_read: "Read board columns",
   issues_read: "Search, list, and read issues",
-  issue_create: "Create issues",
+  issue_create: "Create issues (single or batch)",
   issue_edit: "Edit issue fields",
   issue_move: "Move issues between columns",
   column_add: "Add board columns",

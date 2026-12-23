@@ -1122,6 +1122,45 @@ export class Work {
     );
   }
 
+  createIssues(
+    projectId: string,
+    scope: Scope,
+    issues: CreateIssue[],
+    key: string,
+  ) {
+    return this.withProject(
+      projectId,
+      scope.user,
+      true,
+      async (db, project) => {
+        const batchDigest = digest(issues);
+        const created: Issue[] = [];
+        for (const [index, issue] of issues.entries()) {
+          try {
+            // A colon keeps batch keys distinct from public single-issue keys.
+            const item = await this.insertIssue(
+              db,
+              project,
+              scope,
+              issue,
+              `batch:${key}:${index}`,
+              { batchDigest },
+            );
+            created.push(item);
+          } catch (error) {
+            if (!(error instanceof ApiError)) throw error;
+            throw new ApiError(
+              error.code,
+              `Issue ${index + 1}: ${error.message}`,
+              error.getStatus(),
+            );
+          }
+        }
+        return created;
+      },
+    );
+  }
+
   async cloneIssue(id: string, scope: Scope, key: string) {
     const projectId = await issueProject(this.store.db, id);
     return this.withProject(
@@ -1159,7 +1198,12 @@ export class Work {
     {
       sourceId,
       restrictToCreator = false,
-    }: { sourceId?: string; restrictToCreator?: boolean } = {},
+      batchDigest,
+    }: {
+      sourceId?: string;
+      restrictToCreator?: boolean;
+      batchDigest?: string;
+    } = {},
   ) {
     if (!hasProjectPermission(project, "issues")) throw forbidden();
     if (restrictToCreator && project.role !== "admin") throw forbidden();
@@ -1176,9 +1220,11 @@ export class Work {
     const requestDigest = digest(
       sourceId
         ? ["clone", sourceId]
-        : restrictToCreator
-          ? ["restricted", creationFields]
-          : creationFields,
+        : batchDigest
+          ? ["batch", batchDigest]
+          : restrictToCreator
+            ? ["restricted", creationFields]
+            : creationFields,
     );
     const requestKey = sql`user_id = ${scope.user.id} AND project_id = ${id} AND idempotency_key = ${key}`;
     await db.execute(
