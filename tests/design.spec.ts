@@ -79,6 +79,10 @@ async function audit(page: Page, name: string, viewports = [desktop, mobile]) {
         expect.soft(layout.projectNavigationRows, label).toBeLessThanOrEqual(2);
       }
       if (name === "new-issue") {
+        await page
+          .getByRole("dialog")
+          .getByLabel("Status", { exact: true })
+          .evaluate((element) => element.scrollIntoView({ block: "center" }));
         const status = await page
           .getByRole("dialog")
           .getByLabel("Status", { exact: true })
@@ -317,6 +321,11 @@ test("workspace and project screens fit desktop and mobile", async ({
       .getByRole("button", { name: new RegExp(`D${id.toUpperCase()}-1`) }),
   ).toBeVisible();
   await audit(page, "issue-calendar");
+  await page.getByRole("button", { name: "Gantt", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Gantt timeline" }),
+  ).toBeVisible();
+  await audit(page, "issue-gantt");
   await page.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "No archived issues" }),

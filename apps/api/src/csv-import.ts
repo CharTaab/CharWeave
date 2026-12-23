@@ -77,6 +77,7 @@ export function parseIssueCsv(
     "type",
     "status",
     "priority",
+    "start date",
     "due date",
   ];
   const indexes = new Map<string, number>();
@@ -118,6 +119,7 @@ export function parseIssueCsv(
       description: field("description"),
       type: field("type").toLowerCase() || undefined,
       priority: field("priority").toLowerCase() || undefined,
+      startDate: field("start date") || undefined,
       status: status?.id,
       dueDate: field("due date") || undefined,
     });
@@ -132,7 +134,11 @@ export function parseIssueCsv(
               ? "Choose a status from this project's board."
               : !parsed.success
                 ? `Check the ${parsed.error.issues[0]?.path.join(".") || "issue"} field.`
-                : undefined;
+                : parsed.data.startDate &&
+                    parsed.data.dueDate &&
+                    parsed.data.startDate > parsed.data.dueDate
+                  ? "The start date must be on or before the due date."
+                  : undefined;
     if (message || !parsed.success)
       rows.push({ ...result, status: "invalid", message });
     else {

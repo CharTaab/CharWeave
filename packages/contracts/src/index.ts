@@ -192,6 +192,10 @@ const issueFields = {
     .refine((value) => !value.includes("\0")),
   priority,
   type: issueType,
+  startDate: z.iso
+    .date()
+    .refine((value) => !value.startsWith("0000-"))
+    .nullable(),
   dueDate: z.iso
     .date()
     .refine((value) => !value.startsWith("0000-"))
@@ -204,6 +208,7 @@ export const createIssueInput = z.strictObject({
   description: issueFields.description.default(""),
   priority: priority.default("normal"),
   type: issueType.default("task"),
+  startDate: issueFields.startDate.optional(),
   dueDate: issueFields.dueDate.default(null),
   status: statusId.default("todo"),
 });
@@ -390,7 +395,7 @@ export const issueCommentQuery = z.strictObject({
 export type IssueQuery = z.infer<typeof issueQuery>;
 export const issueGrouping = z.enum(["status", "priority", "assignee"]);
 export const savedViewSettings = z.strictObject({
-  view: z.enum(["list", "calendar", "archive"]).optional(),
+  view: z.enum(["list", "calendar", "gantt", "archive"]).optional(),
   month: z
     .string()
     .regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/)
@@ -499,6 +504,7 @@ export type Issue = {
   status: BoardStatus;
   priority: Priority;
   type: IssueType;
+  startDate: string | null;
   dueDate: string | null;
   reporter: string;
   assignee: IssueAssignee | null;

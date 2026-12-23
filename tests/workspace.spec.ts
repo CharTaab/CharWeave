@@ -139,6 +139,8 @@ test("signed-in users create and move issues across board and list views", async
   await page.getByRole("dialog").getByLabel("Priority").selectOption("high");
   const today = new Date();
   const dueDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-12`;
+  const startDate = `${dueDate.slice(0, 7)}-01`;
+  await page.getByRole("dialog").getByLabel("Start date").fill(startDate);
   await page.getByRole("dialog").getByLabel("Due date").fill(dueDate);
   await page
     .getByRole("dialog")
@@ -363,6 +365,23 @@ test("signed-in users create and move issues across board and list views", async
   await expect(
     calendar.getByRole("button", { name: new RegExp(`${key}-3`) }),
   ).toBeVisible();
+
+  await page.getByRole("button", { name: "Gantt", exact: true }).click();
+  const gantt = page.getByRole("region", { name: "Gantt chart" });
+  const timeline = gantt.getByRole("region", { name: "Gantt timeline" });
+  const bar = timeline.getByRole("button", {
+    name: new RegExp(`${key}-3:.*${startDate} to ${dueDate}`),
+  });
+  await expect(bar).toBeVisible();
+  await gantt.getByRole("button", { name: "Next month" }).click();
+  await expect(
+    gantt.getByText("No loaded issues scheduled for this month."),
+  ).toBeVisible();
+  await gantt.getByRole("button", { name: "Today" }).click();
+  await bar.click();
+  await expect(page.getByRole("dialog", { name: `${key}-3` })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
   await calendar.getByRole("button", { name: "Next month" }).click();
   await expect(calendar.getByText("No issues due this month.")).toBeVisible();
   await calendar.getByRole("button", { name: "Today" }).click();
@@ -370,6 +389,7 @@ test("signed-in users create and move issues across board and list views", async
     calendar.getByRole("button", { name: new RegExp(`${key}-3`) }),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Gantt", exact: true }).click();
   const savedViewsButton = page.getByRole("button", { name: "Saved views" });
   await savedViewsButton.click();
   const savedViews = page.getByRole("dialog", { name: "Saved views" });
@@ -393,7 +413,7 @@ test("signed-in users create and move issues across board and list views", async
   await savedViews
     .getByRole("button", { name: "Open Upcoming delivery" })
     .click();
-  await expect(calendar).toBeVisible();
+  await expect(gantt).toBeVisible();
   const issueDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
   expect((await issueDownload).suggestedFilename()).toBe(`${key}-issues.csv`);

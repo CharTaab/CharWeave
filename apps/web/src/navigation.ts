@@ -16,7 +16,7 @@ export type Search = {
   project?: string;
   section?: "admin";
   mcp?: "access";
-  view?: "list" | "calendar" | "archive";
+  view?: "list" | "calendar" | "gantt" | "archive";
   month?: string;
   issue?: string;
   q?: string;
@@ -43,6 +43,7 @@ export const rootRoute = createRootRoute({
       view:
         search.view === "list" ||
         search.view === "calendar" ||
+        search.view === "gantt" ||
         search.view === "archive"
           ? search.view
           : undefined,

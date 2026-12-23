@@ -56,7 +56,8 @@ const projectColumns = sql`p.id, p.workspace_id AS "workspaceId", p.name, p.key,
   ARRAY(SELECT unnest(cr.permissions) FROM project_roles cr WHERE cr.id = m.custom_role_id) AS permissions`;
 const issueColumns = sql`i.id, i.project_id AS "projectId", p.key || '-' || i.number AS key,
   ${issueRestricted} AS restricted,
-  i.number, i.title, i.description, i.status, i.priority, i.type, i.due_date::text AS "dueDate",
+  i.number, i.title, i.description, i.status, i.priority, i.type,
+  i.start_date::text AS "startDate", i.due_date::text AS "dueDate",
   u.display_name AS reporter,
   i.parent_id AS "parentId", i.sprint_id AS "sprintId",
   i.archived_at AS "archivedAt",
@@ -244,6 +245,17 @@ async function applyArchive(
 
 async function validateEdit(db: Executor, current: Issue, change: IssueEdit) {
   requireActiveIssue(current);
+  const updated = { ...current, ...change };
+  if (
+    updated.startDate &&
+    updated.dueDate &&
+    updated.startDate > updated.dueDate
+  )
+    throw new ApiError(
+      "INVALID_DATE_RANGE",
+      "The start date must be on or before the due date.",
+      400,
+    );
   if (
     "assigneeId" in change &&
     change.assigneeId &&
@@ -277,7 +289,7 @@ async function applyEdit(
   const transition = "status" in change;
   const assigneeId = "assigneeId" in change ? change.assigneeId : undefined;
   await db.execute(sql`UPDATE issues SET title = ${fields.title}, description = ${fields.description},
-    priority = ${fields.priority}, type = ${fields.type}, due_date = ${fields.dueDate}, status = ${fields.status},
+    priority = ${fields.priority}, type = ${fields.type}, start_date = ${fields.startDate}, due_date = ${fields.dueDate}, status = ${fields.status},
     assignee_id = ${assigneeId === undefined ? (current.assignee?.id ?? null) : assigneeId},
     version = version + 1, updated_at = now() WHERE id = ${current.id}`);
   const payload = transition
@@ -1179,6 +1191,7 @@ export class Work {
             description: source.description,
             priority: source.priority,
             type: source.type,
+            startDate: source.startDate,
             dueDate: source.dueDate,
             status: "todo",
           },
@@ -1208,7 +1221,7 @@ export class Work {
     if (!hasProjectPermission(project, "issues")) throw forbidden();
     if (restrictToCreator && project.role !== "admin") throw forbidden();
     const id = project.id;
-    const { assigneeId, ...fields } = input;
+    const { assigneeId, startDate, ...fields } = input;
     if (
       restrictToCreator &&
       (input.parentId || (assigneeId && assigneeId !== scope.user.id))
@@ -1216,7 +1229,11 @@ export class Work {
       throw conflict(
         "Create the restricted issue without a parent or another assignee.",
       );
-    const creationFields = assigneeId ? { ...fields, assigneeId } : fields;
+    const creationFields = {
+      ...fields,
+      ...(assigneeId ? { assigneeId } : {}),
+      ...(startDate ? { startDate } : {}),
+    };
     const requestDigest = digest(
       sourceId
         ? ["clone", sourceId]
@@ -1244,6 +1261,12 @@ export class Work {
       return getIssue(db, replay.issueId, scope.user.id);
     }
     await requireBoardColumn(db, id, input.status);
+    if (input.startDate && input.dueDate && input.startDate > input.dueDate)
+      throw new ApiError(
+        "INVALID_DATE_RANGE",
+        "The start date must be on or before the due date.",
+        400,
+      );
     if (assigneeId) await requireAssignee(db, id, assigneeId);
     if (input.parentId) {
       const parent = await one<{ count: number }>(
@@ -1275,9 +1298,9 @@ export class Work {
           UPDATE project_counters SET next_number = next_number + 1 WHERE project_id = ${id}
           RETURNING next_number - 1 AS number
         )
-        INSERT INTO issues (workspace_id, project_id, collection_id, number, title, description, status, priority, type, due_date, reporter_id, assignee_id, parent_id)
+        INSERT INTO issues (workspace_id, project_id, collection_id, number, title, description, status, priority, type, start_date, due_date, reporter_id, assignee_id, parent_id)
         SELECT ${project.workspaceId}, ${id}, c.id, a.number, ${input.title}, ${input.description}, ${input.status},
-          ${input.priority}, ${input.type}, ${input.dueDate}, ${scope.user.id}, ${assigneeId ?? null}, ${input.parentId ?? null}
+          ${input.priority}, ${input.type}, ${input.startDate ?? null}, ${input.dueDate}, ${scope.user.id}, ${assigneeId ?? null}, ${input.parentId ?? null}
         FROM allocated a CROSS JOIN LATERAL (
           SELECT id FROM collections WHERE project_id = ${id} ORDER BY id LIMIT 1
         ) c RETURNING id`,

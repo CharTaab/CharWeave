@@ -56,6 +56,7 @@ import type {
 } from "@charweave/contracts";
 import { api, download, RequestError } from "./api";
 import { IssueComments } from "./issue-comments";
+import { IssueGantt } from "./issue-gantt";
 import { IssueAccessEditor } from "./issue-access";
 import { CsvImport } from "./csv-import";
 import { BulkIssueDialog } from "./issue-bulk";
@@ -383,6 +384,14 @@ function IssueFields({
         </Field>
       </div>
       <div className="form-row">
+        <Field label="Start date">
+          <input
+            name="startDate"
+            type="date"
+            max="9999-12-31"
+            defaultValue={issue?.startDate ?? ""}
+          />
+        </Field>
         <Field label="Assignee">
           <select
             name="assignee"
@@ -421,6 +430,7 @@ const issueFields = (form: FormData) => ({
   priority: field(form, "priority"),
   type: field(form, "type"),
   dueDate: field(form, "dueDate") || null,
+  startDate: field(form, "startDate") || null,
   assigneeId: form.has("assignee")
     ? field(form, "assignee") || null
     : undefined,
@@ -712,6 +722,12 @@ function IssueDetail({
                   </dd>
                 </div>
                 <div>
+                  <dt>Start date</dt>
+                  <dd>
+                    {issue.startDate ? printDate(issue.startDate) : "None"}
+                  </dd>
+                </div>
+                <div>
                   <dt>Due date</dt>
                   <dd>{issue.dueDate ? printDate(issue.dueDate) : "None"}</dd>
                 </div>
@@ -801,6 +817,7 @@ export function Issues({
   const columns = columnsQuery.data ?? [];
   const archiveView = search.view === "archive";
   const calendarView = search.view === "calendar";
+  const ganttView = search.view === "gantt";
   const listView = search.view === "list" || archiveView;
   const calendarMonth = search.month ?? currentCalendarMonth();
   const filters = useMemo(() => {
@@ -863,7 +880,7 @@ export function Issues({
     [401, 403, 404].includes(query.error.status);
   const editable = hasProjectPermission(project, "issues");
   const selectionScope = `${search.view ?? "board"}?${params}`;
-  const canSelect = editable && !calendarView && !accessDenied;
+  const canSelect = editable && !calendarView && !ganttView && !accessDenied;
   const selecting = canSelect && selection?.scope === selectionScope;
   const selectedIds = new Set(selecting ? selection.ids : []);
   const selectedIssues = items.filter((item) => selectedIds.has(item.id));
@@ -1161,6 +1178,16 @@ export function Issues({
           <ErrorNote error={query.error} />
         ) : calendarView ? (
           <IssueCalendar
+            month={calendarMonth}
+            issues={items}
+            onMonth={(month) => update({ month })}
+            onOpen={(issue) => {
+              move.reset();
+              update({ issue });
+            }}
+          />
+        ) : ganttView ? (
+          <IssueGantt
             month={calendarMonth}
             issues={items}
             onMonth={(month) => update({ month })}

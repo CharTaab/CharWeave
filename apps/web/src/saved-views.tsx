@@ -77,7 +77,10 @@ export function SavedViews({ project, session, search, close, open }: Props) {
                 ? current.settings
                 : {
                     view,
-                    month: view === "calendar" ? month : undefined,
+                    month:
+                      view === "calendar" || view === "gantt"
+                        ? month
+                        : undefined,
                     q,
                     status,
                     priority,

@@ -393,11 +393,29 @@ test("issue tools, sprint lifecycle, automation, saved views, and export permiss
   const due = expectStatus(
     await newIssue(owner, projectPath, {
       title: "Record the decision",
+      startDate: "2026-12-01",
       dueDate: "2026-12-11",
     }),
     201,
   );
   const duePath = `/issues/${due.id}`;
+  assert.equal(due.startDate, "2026-12-01");
+  expectStatus(
+    await newIssue(owner, projectPath, {
+      title: "Invalid schedule",
+      startDate: "2026-12-12",
+      dueDate: "2026-12-11",
+    }),
+    400,
+  );
+  expectStatus(
+    await patch(owner, duePath, { startDate: "2026-12-12" }, due.version),
+    400,
+  );
+  expectStatus(
+    await patch(member, duePath, { startDate: "2026-12-02" }, due.version),
+    403,
+  );
   const monthQuery = `${projectPath}/issues?dueFrom=2026-12-01&dueTo=2026-12-31`;
   assert.deepEqual(
     expectStatus(await member.request(monthQuery), 200).items.map(
@@ -466,6 +484,7 @@ test("issue tools, sprint lifecycle, automation, saved views, and export permiss
   const copy = expectStatus(await clone(owner), 201);
   assert.notEqual(copy.id, due.id);
   assert.equal(copy.title, due.title);
+  assert.equal(copy.startDate, due.startDate);
   assert.equal(copy.dueDate, due.dueDate);
   assert.equal(copy.archivedAt, null);
   assert.equal(expectStatus(await clone(owner), 201).id, copy.id);

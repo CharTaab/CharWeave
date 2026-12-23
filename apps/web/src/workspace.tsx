@@ -529,6 +529,13 @@ function WorkspaceShell({
                 Calendar
               </button>
               <button
+                className={search.view === "gantt" ? "selected" : ""}
+                aria-pressed={search.view === "gantt"}
+                onClick={() => update({ view: "gantt" })}
+              >
+                Gantt
+              </button>
+              <button
                 className={search.view === "archive" ? "selected" : ""}
                 aria-pressed={search.view === "archive"}
                 onClick={() =>

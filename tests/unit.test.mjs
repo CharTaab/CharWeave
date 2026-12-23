@@ -59,6 +59,12 @@ test("CSV import parses exported keys and rejects malformed or oversized input",
   assert.equal(parsed.rows[0].issue.title, 'Quoted "title"');
   assert.equal(parsed.rows[0].externalId, "OLD-1");
   assert.equal(parsed.rows[1].status, "invalid");
+  const dates = parseIssueCsv(
+    "Key,Title,Start date,Due date\nOLD-3,Scheduled,2026-03-01,2026-03-03\nOLD-4,Invalid,2026-03-04,2026-03-03",
+    columns,
+  );
+  assert.equal(dates.rows[0].issue.startDate, "2026-03-01");
+  assert.equal(dates.rows[1].status, "invalid");
   assert.throws(
     () => parseIssueCsv('Key,Title\nOLD-1,"Unclosed', columns),
     /Close the quoted field/,

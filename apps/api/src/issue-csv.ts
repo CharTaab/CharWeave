@@ -10,7 +10,7 @@ function cell(value: string) {
 
 export function issuesCsv(issues: (Issue & { statusName: string })[]) {
   const header =
-    "Key,Title,Description,Type,Status,Priority,Assignee,Reporter,Due date,Created at,Updated at,Archived at";
+    "Key,Title,Description,Type,Status,Priority,Assignee,Reporter,Start date,Due date,Created at,Updated at,Archived at";
   const lines = issues.map((issue) =>
     [
       issue.key,
@@ -21,6 +21,7 @@ export function issuesCsv(issues: (Issue & { statusName: string })[]) {
       issue.priority,
       issue.assignee?.displayName ?? "",
       issue.reporter,
+      issue.startDate ?? "",
       issue.dueDate ?? "",
       new Date(issue.createdAt).toISOString(),
       new Date(issue.updatedAt).toISOString(),

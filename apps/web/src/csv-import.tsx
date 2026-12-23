@@ -126,7 +126,7 @@ export function CsvImport({
           <p>
             Include External ID and Title headers. Key also works as the
             external ID. Optional columns are Description, Type, Status,
-            Priority, and Due date.
+            Priority, Start date, and Due date.
           </p>
         </AsyncForm>
       )}
